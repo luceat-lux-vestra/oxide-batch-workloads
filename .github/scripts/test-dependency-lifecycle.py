@@ -195,6 +195,19 @@ class LifecycleTests(unittest.TestCase):
             changed["linux_" + arch + "_asset"]["sha256"] = "b" * 64
             with self.assertRaisesRegex(security.WorkflowSecurityError, "architecture hashes"):
                 validate(component=changed)
+        # Regression: actual Docker RUN case rows end in a literal backslash.
+        # Missing, duplicate and malformed rows remain fail-closed.
+        for arch in ("amd64", "arm64"):
+            row = next(line for line in docker.splitlines()
+                       if line.strip().startswith(arch + ") expected="))
+            self.assertTrue(row.endswith(chr(92)))
+            for mutated in (
+                docker.replace(row, "", 1),
+                docker.replace(row, row + "\n" + row, 1),
+                docker.replace(row, row.removesuffix(chr(92)), 1),
+            ):
+                with self.assertRaisesRegex(security.WorkflowSecurityError, "architecture hashes"):
+                    validate(build=mutated)
         for build in (
             docker.replace("sha256sum --check -", "true"),
             docker.replace('git fetch --depth=1', 'git fetch'),
