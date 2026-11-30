@@ -23,6 +23,7 @@ def validate(root, native, read_yaml, fail):
     if not isinstance(entries, list) or not entries:
         fail("dependency lifecycle policy has no entries")
     ids, declaration_owner, runner_owner, native_claims = set(), {}, {}, set()
+    msrv_owners, lint_owners, overlay_owners = [], [], []
     for entry in entries:
         ident, strategy = entry.get("id"), entry.get("strategy")
         if not ident or ident in ids or strategy not in STRATEGIES:
@@ -40,6 +41,12 @@ def validate(root, native, read_yaml, fail):
             if dt.date.fromisoformat(revisit["review_by"]) <= dt.datetime.now(dt.timezone.utc).date():
                 fail("expired reviewed constraint: " + ident)
         provenance = entry.get("provenance", {})
+        if provenance.get("selector") == "${{ matrix.msrv.version }}":
+            msrv_owners.append(entry)
+        if ".github/actionlint.yaml" in paths:
+            lint_owners.append(entry)
+        if "postgres-local-partition/benchmark/docker-compose.scale.yml" in paths:
+            overlay_owners.append(entry)
         if strategy == "DEPENDABOT":
             key = (provenance.get("ecosystem"), provenance.get("directory"))
             if key not in native:
@@ -107,12 +114,13 @@ def validate(root, native, read_yaml, fail):
     if expected_workflows != set(runner_owner):
         fail("missing/stale workflow runner ownership")
     count = 0
+    msrv_consumers = []
     for path in sorted(expected_workflows):
         workflow = read_yaml(root / path)
         jobs = workflow.get("jobs")
         if not isinstance(jobs, dict) or not jobs:
             fail("workflow has no jobs: " + path)
-        for job in jobs.values():
+        for job_name, job in jobs.items():
             if "runs-on" not in job and "uses" in job:
                 continue
             runner = job.get("runs-on")
@@ -121,8 +129,105 @@ def validate(root, native, read_yaml, fail):
             count += 1
             for step in job.get("steps", []):
                 uses = step.get("uses", "")
+                if (isinstance(uses, str) and uses.startswith("dtolnay/rust-toolchain@")
+                        and step.get("with", {}).get("toolchain") == "${{ matrix.msrv.version }}"):
+                    msrv_consumers.append((path, job_name, job, jobs))
                 if isinstance(uses, str) and uses.startswith("taiki-e/install-action@"):
                     opts = step.get("with", {})
                     if opts.get("checksum") not in (True, "true") or opts.get("fallback") != "none" or not re.fullmatch(r"(cargo-deny|sccache|zizmor)", str(opts.get("tool"))):
                         fail("unverified tool installer contract: " + path)
+    validate_msrv_binding(root, tracked, msrv_owners, msrv_consumers, fail)
+    validate_actionlint(root, tracked, lint_owners, runner_owner, read_yaml, fail)
+    validate_scale_overlay(root, overlay_owners, declaration_owner, read_yaml, fail)
     print(f"dependency lifecycle ownership: PASS ({len(declarations)} declarations, {len(expected_workflows)} workflows, {count} runner occurrences)")
+
+
+def validate_msrv_binding(root, tracked, owners, consumers, fail):
+    if not owners and not consumers and "workloads.json" not in tracked:
+        return
+    if len(owners) != 1 or len(consumers) != 1:
+        fail("missing or ambiguous MSRV binding")
+    owner = owners[0]
+    path, name, job, jobs = consumers[0]
+    provenance = owner.get("provenance", {})
+    if (owner.get("strategy") != "REVIEWED_FREEZE"
+            or owner.get("revisit", {}).get("constraint") != "COMPATIBILITY"
+            or provenance != {"selector": "${{ matrix.msrv.version }}", "job": name}
+            or path not in owner["source_paths"]):
+        fail("invalid MSRV compatibility ownership")
+    registry_path = "workloads.json"
+    discover_path = ".github/scripts/discover-msrv-workloads.py"
+    validator_path = ".github/scripts/validate-workload-registry.py"
+    registry = json.loads((root / registry_path).read_text(encoding="utf-8"))
+    declared = [entry for entry in registry["workloads"] + registry["fixtures"]
+                if entry["msrv"]["declared"]]
+    manifests = {str(PurePosixPath(entry["path"]) / "Cargo.toml") for entry in declared}
+    # Include explicitly registered workspace member manifests, but never
+    # infer a floor for undeclared fixtures or substitute a hardcoded version.
+    for manifest in tuple(manifests):
+        data = tomllib.loads((root / manifest).read_text(encoding="utf-8"))
+        for member in data.get("workspace", {}).get("members", []):
+            manifests.add(str(PurePosixPath(manifest).parent / member / "Cargo.toml"))
+    required = manifests | {path, registry_path, discover_path, validator_path}
+    if set(owner["source_paths"]) != required or not required <= tracked:
+        fail("stale MSRV manifest or discovery ownership")
+    discover = jobs.get("discover", {})
+    steps = [step for step in discover.get("steps", []) if step.get("id") == "discover-msrv"]
+    aggregate = jobs.get("workloads-msrv", {})
+    primary = jobs.get("ci-shard", {})
+    primary_rust = [step for step in primary.get("steps", [])
+                    if str(step.get("uses", "")).startswith("dtolnay/rust-toolchain@")]
+    if (len(primary_rust) != 1 or primary_rust[0].get("with", {}).get("toolchain") != "stable"):
+        fail("primary workload Rust toolchain must follow stable")
+    if (job.get("needs") != "discover"
+            or job.get("strategy", {}).get("matrix") != "${{ fromJson(needs.discover.outputs.msrv-workloads) }}"
+            or discover.get("outputs", {}).get("msrv-workloads") != "${{ steps.discover-msrv.outputs.workloads }}"
+            or len(steps) != 1
+            or steps[0].get("run", "").strip().splitlines() != [
+                "matrix=$(python3 " + discover_path + ")",
+                'echo "workloads=$matrix" >> "$GITHUB_OUTPUT"']
+            or set(aggregate.get("needs", [])) != {"discover", name}):
+        fail("MSRV matrix is not bound to declared manifest discovery")
+
+
+def validate_actionlint(root, tracked, owners, runner_owner, read_yaml, fail):
+    path = ".github/actionlint.yaml"
+    if path not in tracked:
+        return
+    if len(owners) != 1:
+        fail("missing or ambiguous actionlint label supplement owner")
+    owner = owners[0]
+    label = owner.get("provenance", {}).get("label")
+    config = read_yaml(root / path)
+    if (owner.get("strategy") != "UPDATE_PR"
+            or set(owner["source_paths"]) != {path, ".github/tools/actionlint/go.mod"}
+            or label not in set(runner_owner.values())
+            or config != {"self-hosted-runner": {"labels": [label]}}):
+        fail("actionlint supplement must match the registered GA runner only")
+
+
+def validate_scale_overlay(root, owners, declaration_owner, read_yaml, fail):
+    overlay_path = "postgres-local-partition/benchmark/docker-compose.scale.yml"
+    if overlay_path not in declaration_owner and not owners:
+        return
+    if len(owners) != 1:
+        fail("missing or ambiguous scale Compose overlay owner")
+    owner = owners[0]
+    if (owner.get("strategy") != "REVIEWED_FREEZE"
+            or owner.get("revisit", {}).get("constraint") != "EVIDENCE"
+            or len(owner["source_paths"]) != 1):
+        fail("invalid scale Compose overlay evidence ownership")
+    path = owner["source_paths"][0]
+    base = str(PurePosixPath(path).parent.parent / "docker-compose.yml")
+    if declaration_owner.get(base, (None, None, None))[2] != "DEPENDABOT":
+        fail("scale Compose base lacks native ownership")
+    overlay = read_yaml(root / path)
+    base_model = read_yaml(root / base)
+    services = overlay.get("services", {})
+    if (set(overlay) != {"services"} or not isinstance(services, dict) or not services
+            or not set(services) <= set(base_model.get("services", {}))
+            or any(not isinstance(spec, dict) or set(spec) != {"command"}
+                   or not isinstance(spec["command"], list) or not spec["command"]
+                   or not all(isinstance(arg, str) for arg in spec["command"])
+                   for spec in services.values())):
+        fail("scale Compose overlay must contain only commands for native-owned base services")

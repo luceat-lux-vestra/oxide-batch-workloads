@@ -375,18 +375,19 @@
       ],
       "strategy": "REVIEWED_FREEZE",
       "authority": "postgres-local-partition/README.md and retained scaling evidence",
-      "mechanism": "Explicit benchmark rerun and reviewed input update; no native coverage claim",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "mechanism": "Review changes to benchmark command settings together with scaling qualification; reject any new image/build or unowned service in overlay.",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Structural command-only overlay and base native-owner checks; relevant scaling contract tests and exact CI.",
       "provenance": {
         "ecosystem": "docker-compose",
         "directory": "/postgres-local-partition/benchmark"
       },
       "revisit": {
         "review_by": "2027-02-22",
-        "rationale": "Noncanonical benchmark Compose filename and controlled comparison input.",
+        "rationale": "Command-only Compose override for the retained scaling campaign; contains no independently updateable image or build declaration. The base image remains owned by native docker-compose updates.",
         "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "postgres-local-partition/README.md and retained scaling evidence"
+        "evidence": "postgres-local-partition/benchmark/docker-compose.scale.yml (command-only); postgres-local-partition/docker-compose.yml (native image owner); benchmark/scale.py composed inputs and README retained PR4 baseline.",
+        "constraint": "EVIDENCE"
       }
     },
     {
@@ -443,40 +444,29 @@
         ".github/workflows/sccache-main-producer.yml",
         ".github/workflows/scheduled-supply-chain-audit.yml"
       ],
-      "strategy": "REVIEWED_FREEZE",
-      "authority": "https://github.com/actions/runner-images/issues/14747",
-      "mechanism": "Select latest GA native ARM64 label; update all coupled paths in a reviewed PR",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
+      "strategy": "UPDATE_PR",
+      "authority": "https://github.com/actions/runner-images/blob/1ede08b87c78b9a8871f4761a20f9b5fd94796c4/README.md",
+      "mechanism": "Follow latest GA native ARM64 provider label through reviewed migration of all consumers and producers; no equivalent moving ARM64 alias.",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
       "validation": "Required exact-head CI and applicable native updater/runtime evidence",
       "provenance": {
         "label": "ubuntu-26.04-arm"
-      },
-      "revisit": {
-        "review_by": "2027-02-22",
-        "rationale": "No moving native ARM64 alias. Current latest GA selected; preserve architecture and actual benchmark evidence.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "https://github.com/actions/runner-images/issues/14747"
       }
     },
     {
       "id": "actionlint-runner-table",
       "kind": "constraint",
       "source_paths": [
-        ".github/actionlint.yaml"
+        ".github/actionlint.yaml",
+        ".github/tools/actionlint/go.mod"
       ],
-      "strategy": "REVIEWED_FREEZE",
-      "authority": "https://github.com/rhysd/actionlint; https://github.com/actions/runner-images/issues/14747",
-      "mechanism": "Exact known GA label recognition; remove after upstream support",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
+      "strategy": "UPDATE_PR",
+      "authority": "https://github.com/rhysd/actionlint/blob/v1.7.12/rule_runner_label.go; https://github.com/actions/runner-images/blob/1ede08b87c78b9a8871f4761a20f9b5fd94796c4/README.md",
+      "mechanism": "Recognize only registered current GA labels missing from the latest released actionlint built-in table. Keep native Go module updates enabled and remove the supplement when upstream recognizes the label.",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
       "validation": "Required exact-head CI and applicable native updater/runtime evidence",
       "provenance": {
         "label": "ubuntu-26.04-arm"
-      },
-      "revisit": {
-        "review_by": "2027-02-22",
-        "rationale": "Current actionlint table predates this provider GA label; other labels remain checked.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "https://github.com/rhysd/actionlint; https://github.com/actions/runner-images/issues/14747"
       }
     },
     {
@@ -513,21 +503,27 @@
         "payment-recovery-postgres/Cargo.toml",
         "postgres-local-partition/Cargo.toml",
         "postgres-postgres/Cargo.toml",
-        "postgres-postgres/benchmark/raw-sqlx/Cargo.toml"
+        "postgres-postgres/benchmark/raw-sqlx/Cargo.toml",
+        ".github/workflows/ci.yml",
+        "workloads.json",
+        ".github/scripts/discover-msrv-workloads.py",
+        ".github/scripts/validate-workload-registry.py"
       ],
       "strategy": "REVIEWED_FREEZE",
       "authority": "workloads.json and .github/workflows/ci.yml",
       "mechanism": "Stable primary lane and per-manifest MSRV lane",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Registry-derived matrix, actual declared MSRV shards and exact aggregate gate; no primary stable downgrade.",
       "provenance": {
-        "field": "rust-version"
+        "selector": "${{ matrix.msrv.version }}",
+        "job": "msrv-shard"
       },
       "revisit": {
         "review_by": "2027-02-22",
-        "rationale": "Minimum supported toolchain is a tested compatibility floor, not maintenance target.",
+        "rationale": "Dedicated compatibility lane derives each declared floor from its own Cargo manifest; primary CI remains Rust stable.",
         "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "workloads.json and .github/workflows/ci.yml"
+        "evidence": "workloads.json declared flags; Cargo.toml package.rust-version; .github/scripts/discover-msrv-workloads.py and validate-workload-registry.py; CI 45565709404 five MSRV shards and aggregate 139042015556 successful (historical, rerun on candidate).",
+        "constraint": "COMPATIBILITY"
       }
     },
     {

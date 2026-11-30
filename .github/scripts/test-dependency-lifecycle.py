@@ -75,6 +75,83 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(security.WorkflowSecurityError, "missing/stale declaration owners"):
                 validate()
 
+
+    def test_actionlint_supplement_cannot_admit_other_runner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            path = root / ".github/actionlint.yaml"
+            path.parent.mkdir()
+            path.write_text("self-hosted-runner: {labels: [ubuntu-42.04-arm]}\n")
+            owner = {"strategy": "UPDATE_PR", "source_paths": [".github/actionlint.yaml",
+                     ".github/tools/actionlint/go.mod"], "provenance": {"label": "ubuntu-42.04-arm"}}
+            args = (root, {".github/actionlint.yaml"}, [owner],
+                    {"workflow": "ubuntu-42.04-arm"}, security.load_structured_yaml, security.fail)
+            lifecycle.validate_actionlint(*args)
+            path.write_text("self-hosted-runner: {labels: [ubuntu-42.04-arm, other]}\n")
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "registered GA runner only"):
+                lifecycle.validate_actionlint(*args)
+
+    def test_scale_overlay_cannot_hide_image_or_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            base = "work/docker-compose.yml"
+            path = "work/benchmark/docker-compose.scale.yml"
+            (root / path).parent.mkdir(parents=True)
+            (root / base).write_text("services: {postgres: {image: postgres}}\n")
+            (root / path).write_text("services: {postgres: {command: [postgres]}}\n")
+            owner = {"strategy": "REVIEWED_FREEZE", "revisit": {"constraint": "EVIDENCE"},
+                     "source_paths": [path]}
+            args = (root, [owner], {base: ("docker-compose", "/work", "DEPENDABOT")},
+                    security.load_structured_yaml, security.fail)
+            lifecycle.validate_scale_overlay(*args)
+            for field in ("image: postgres", "build: ."):
+                (root / path).write_text("services: {postgres: {command: [postgres], " + field + "}}\n")
+                with self.assertRaisesRegex(security.WorkflowSecurityError, "only commands"):
+                    lifecycle.validate_scale_overlay(*args)
+
+    def test_msrv_requires_exact_discovery_binding(self):
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "missing or ambiguous MSRV binding"):
+            lifecycle.validate_msrv_binding(ROOT, set(), [], [("workflow", "job", {}, {})], security.fail)
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "invalid MSRV compatibility ownership"):
+            lifecycle.validate_msrv_binding(ROOT, set(), [{"strategy": "UPDATE_PR"}],
+                                            [("workflow", "job", {}, {})], security.fail)
+
+    def test_msrv_discovery_rewire_and_primary_downgrade_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            manifest = "work/Cargo.toml"
+            (root / manifest).parent.mkdir()
+            (root / manifest).write_text('[package]\nname="work"\nversion="0.0.1"\nrust-version="1.85"\n')
+            (root / "workloads.json").write_text(json.dumps({"workloads": [
+                {"path": "work", "msrv": {"declared": True}}], "fixtures": []}))
+            path = ".github/workflows/ci.yml"
+            discover_path = ".github/scripts/discover-msrv-workloads.py"
+            validator_path = ".github/scripts/validate-workload-registry.py"
+            tracked = {manifest, path, "workloads.json", discover_path, validator_path}
+            owner = {"strategy": "REVIEWED_FREEZE", "revisit": {"constraint": "COMPATIBILITY"},
+                     "source_paths": sorted(tracked),
+                     "provenance": {"selector": "${{ matrix.msrv.version }}", "job": "msrv-shard"}}
+            job = {"needs": "discover", "strategy": {
+                "matrix": "${{ fromJson(needs.discover.outputs.msrv-workloads) }}"}}
+            primary = {"uses": "dtolnay/rust-toolchain@fixture", "with": {"toolchain": "stable"}}
+            jobs = {"ci-shard": {"steps": [primary]}, "discover": {
+                "outputs": {"msrv-workloads": "${{ steps.discover-msrv.outputs.workloads }}"},
+                "steps": [{"id": "discover-msrv", "run":
+                           "matrix=$(python3 " + discover_path + ")\n"
+                           'echo "workloads=$matrix" >> "$GITHUB_OUTPUT"'}]},
+                "workloads-msrv": {"needs": ["discover", "msrv-shard"]}}
+            args = (root, tracked, [owner], [(path, "msrv-shard", job, jobs)], security.fail)
+            lifecycle.validate_msrv_binding(*args)
+            job["strategy"]["matrix"] = "${{ fromJson(needs.discover.outputs.workloads) }}"
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "not bound"):
+                lifecycle.validate_msrv_binding(*args)
+            job["strategy"]["matrix"] = "${{ fromJson(needs.discover.outputs.msrv-workloads) }}"
+            primary["with"]["toolchain"] = "1.85"
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "must follow stable"):
+                lifecycle.validate_msrv_binding(*args)
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "missing or ambiguous MSRV"):
+                lifecycle.validate_msrv_binding(root, tracked, [], [], security.fail)
+
     def test_managed_installation_failure_cannot_report_clean(self):
         for script, outcomes in (
             ("run-hardening-drift-audit.py", "success,failure,success"),
