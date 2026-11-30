@@ -470,28 +470,326 @@
       }
     },
     {
-      "id": "published-oxidebatch-subjects",
+      "id": "published-subjects-csv-postgres",
       "kind": "constraint",
       "source_paths": [
+        ".github/dependabot.yml",
+        "workloads.json",
         "csv-postgres/Cargo.toml",
-        "payment-reconciliation-postgres/Cargo.toml",
-        "payment-recovery-postgres/Cargo.toml",
-        "postgres-local-partition/Cargo.toml",
-        "postgres-postgres/Cargo.toml"
+        "csv-postgres/Cargo.lock",
+        ".github/scripts/validate-oxidebatch-provenance.py"
       ],
       "strategy": "REVIEWED_FREEZE",
-      "authority": "workloads.json and workload README/evidence manifests",
-      "mechanism": "Published release qualification campaigns advance exact subjects deliberately",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "authority": "AGENTS.md exact published consumer contract; csv-postgres/README.md and retained campaign evidence",
+      "mechanism": "Only exact resolved first-party release graph is excluded from routine version updates; explicit campaign/security requalification advances manifests, lockfiles and evidence together",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Manifest/lockfile provenance, exact native restriction ownership and full exact-head CI; independent security-update operation verified separately",
       "provenance": {
-        "dependency": "oxide-batch*"
+        "ecosystem": "cargo",
+        "directory": "/csv-postgres",
+        "restrictions": {
+          "ignore": [
+            {
+              "dependency-name": "oxide-batch",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-core",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-plan",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-repository",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-test",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            }
+          ]
+        }
       },
       "revisit": {
         "review_by": "2027-02-22",
-        "rationale": "Exact published framework under test, not routine third-party dependency.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "workloads.json and workload README/evidence manifests"
+        "constraint": "EVIDENCE",
+        "rationale": "Exact published first-party validation graph is the experimental subject, not general third-party maintenance. Exclude only named graph packages and only routine semver updates.",
+        "trigger": "New published framework release, security advisory, campaign graph change or review deadline",
+        "evidence": "csv-postgres/Cargo.toml and Cargo.lock; csv-postgres/README.md; published registry/checksum provenance; exact-head CI and retained evidence"
+      }
+    },
+    {
+      "id": "published-subjects-payment-reconciliation-postgres",
+      "kind": "constraint",
+      "source_paths": [
+        ".github/dependabot.yml",
+        "workloads.json",
+        "payment-reconciliation-postgres/Cargo.toml",
+        "payment-reconciliation-postgres/Cargo.lock",
+        ".github/scripts/validate-oxidebatch-provenance.py"
+      ],
+      "strategy": "REVIEWED_FREEZE",
+      "authority": "AGENTS.md exact published consumer contract; payment-reconciliation-postgres/README.md and retained campaign evidence",
+      "mechanism": "Only exact resolved first-party release graph is excluded from routine version updates; explicit campaign/security requalification advances manifests, lockfiles and evidence together",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Manifest/lockfile provenance, exact native restriction ownership and full exact-head CI; independent security-update operation verified separately",
+      "provenance": {
+        "ecosystem": "cargo",
+        "directory": "/payment-reconciliation-postgres",
+        "restrictions": {
+          "ignore": [
+            {
+              "dependency-name": "oxide-batch",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-core",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-plan",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-repository",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            }
+          ]
+        }
+      },
+      "revisit": {
+        "review_by": "2027-02-22",
+        "constraint": "EVIDENCE",
+        "rationale": "Exact published first-party validation graph is the experimental subject, not general third-party maintenance. Exclude only named graph packages and only routine semver updates.",
+        "trigger": "New published framework release, security advisory, campaign graph change or review deadline",
+        "evidence": "payment-reconciliation-postgres/Cargo.toml and Cargo.lock; payment-reconciliation-postgres/README.md; published registry/checksum provenance; exact-head CI and retained evidence"
+      }
+    },
+    {
+      "id": "published-subjects-payment-recovery-postgres",
+      "kind": "constraint",
+      "source_paths": [
+        ".github/dependabot.yml",
+        "workloads.json",
+        "payment-recovery-postgres/Cargo.toml",
+        "payment-recovery-postgres/Cargo.lock",
+        ".github/scripts/validate-oxidebatch-provenance.py"
+      ],
+      "strategy": "REVIEWED_FREEZE",
+      "authority": "AGENTS.md exact published consumer contract; payment-recovery-postgres/README.md and retained campaign evidence",
+      "mechanism": "Only exact resolved first-party release graph is excluded from routine version updates; explicit campaign/security requalification advances manifests, lockfiles and evidence together",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Manifest/lockfile provenance, exact native restriction ownership and full exact-head CI; independent security-update operation verified separately",
+      "provenance": {
+        "ecosystem": "cargo",
+        "directory": "/payment-recovery-postgres",
+        "restrictions": {
+          "ignore": [
+            {
+              "dependency-name": "oxide-batch",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-core",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-plan",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-repository",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            }
+          ]
+        }
+      },
+      "revisit": {
+        "review_by": "2027-02-22",
+        "constraint": "EVIDENCE",
+        "rationale": "Exact published first-party validation graph is the experimental subject, not general third-party maintenance. Exclude only named graph packages and only routine semver updates.",
+        "trigger": "New published framework release, security advisory, campaign graph change or review deadline",
+        "evidence": "payment-recovery-postgres/Cargo.toml and Cargo.lock; payment-recovery-postgres/README.md; published registry/checksum provenance; exact-head CI and retained evidence"
+      }
+    },
+    {
+      "id": "published-subjects-postgres-local-partition",
+      "kind": "constraint",
+      "source_paths": [
+        ".github/dependabot.yml",
+        "workloads.json",
+        "postgres-local-partition/Cargo.toml",
+        "postgres-local-partition/Cargo.lock",
+        ".github/scripts/validate-oxidebatch-provenance.py"
+      ],
+      "strategy": "REVIEWED_FREEZE",
+      "authority": "AGENTS.md exact published consumer contract; postgres-local-partition/README.md and retained campaign evidence",
+      "mechanism": "Only exact resolved first-party release graph is excluded from routine version updates; explicit campaign/security requalification advances manifests, lockfiles and evidence together",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Manifest/lockfile provenance, exact native restriction ownership and full exact-head CI; independent security-update operation verified separately",
+      "provenance": {
+        "ecosystem": "cargo",
+        "directory": "/postgres-local-partition",
+        "restrictions": {
+          "ignore": [
+            {
+              "dependency-name": "oxide-batch",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-core",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-plan",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-repository",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            }
+          ]
+        }
+      },
+      "revisit": {
+        "review_by": "2027-02-22",
+        "constraint": "EVIDENCE",
+        "rationale": "Exact published first-party validation graph is the experimental subject, not general third-party maintenance. Exclude only named graph packages and only routine semver updates.",
+        "trigger": "New published framework release, security advisory, campaign graph change or review deadline",
+        "evidence": "postgres-local-partition/Cargo.toml and Cargo.lock; postgres-local-partition/README.md; published registry/checksum provenance; exact-head CI and retained evidence"
+      }
+    },
+    {
+      "id": "published-subjects-postgres-postgres",
+      "kind": "constraint",
+      "source_paths": [
+        ".github/dependabot.yml",
+        "workloads.json",
+        "postgres-postgres/Cargo.toml",
+        "postgres-postgres/Cargo.lock",
+        ".github/scripts/validate-oxidebatch-provenance.py"
+      ],
+      "strategy": "REVIEWED_FREEZE",
+      "authority": "AGENTS.md exact published consumer contract; postgres-postgres/README.md and retained campaign evidence",
+      "mechanism": "Only exact resolved first-party release graph is excluded from routine version updates; explicit campaign/security requalification advances manifests, lockfiles and evidence together",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Manifest/lockfile provenance, exact native restriction ownership and full exact-head CI; independent security-update operation verified separately",
+      "provenance": {
+        "ecosystem": "cargo",
+        "directory": "/postgres-postgres",
+        "restrictions": {
+          "ignore": [
+            {
+              "dependency-name": "oxide-batch",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-core",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-plan",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            },
+            {
+              "dependency-name": "oxide-batch-repository",
+              "update-types": [
+                "version-update:semver-major",
+                "version-update:semver-minor",
+                "version-update:semver-patch"
+              ]
+            }
+          ]
+        }
+      },
+      "revisit": {
+        "review_by": "2027-02-22",
+        "constraint": "EVIDENCE",
+        "rationale": "Exact published first-party validation graph is the experimental subject, not general third-party maintenance. Exclude only named graph packages and only routine semver updates.",
+        "trigger": "New published framework release, security advisory, campaign graph change or review deadline",
+        "evidence": "postgres-postgres/Cargo.toml and Cargo.lock; postgres-postgres/README.md; published registry/checksum provenance; exact-head CI and retained evidence"
       }
     },
     {
