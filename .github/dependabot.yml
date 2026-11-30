@@ -3,6 +3,51 @@ updates:
   - package-ecosystem: cargo
     directories:
       - /csv-postgres
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    groups:
+      cargo-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # Exact published validation graph; routine version updates are campaign-owned.
+      # Security updates remain eligible for reviewed, coupled requalification.
+      - dependency-name: "oxide-batch"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "oxide-batch-core"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "oxide-batch-plan"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "oxide-batch-repository"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "oxide-batch-test"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+    labels:
+      - dependencies
+
+  - package-ecosystem: cargo
+    directories:
       - /payment-reconciliation-postgres
       - /payment-recovery-postgres
       - /postgres-local-partition
@@ -20,8 +65,28 @@ updates:
           - minor
           - patch
     ignore:
-      # Published first-party validation subjects advance only by explicit campaign.
-      - dependency-name: "oxide-batch*"
+      # Exact published validation graph; routine version updates are campaign-owned.
+      # Security updates remain eligible for reviewed, coupled requalification.
+      - dependency-name: "oxide-batch"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "oxide-batch-core"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "oxide-batch-plan"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "oxide-batch-repository"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     labels:
       - dependencies
 

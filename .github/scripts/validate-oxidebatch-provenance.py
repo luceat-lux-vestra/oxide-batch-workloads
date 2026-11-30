@@ -143,6 +143,30 @@ def validate_lockfile(lockfile_path: Path, subjects: dict[str, str]) -> None:
             fail(f"lockfile {name} {version} is missing a valid crates.io checksum")
 
 
+def validate_campaign_graph(workload_dir: Path) -> dict[str, str]:
+    """Bind maintenance restrictions to the exact published lockfile graph.
+
+    Direct subjects still require exact manifest versions; every resolved
+    first-party package must have a unique public registry version/checksum.
+    A new first-party package changes the reviewed scope, not a wildcard.
+    """
+    direct = validate_manifest(workload_dir / "Cargo.toml")
+    lockfile = workload_dir / "Cargo.lock"
+    validate_lockfile(lockfile, direct)
+    document = tomllib.loads(lockfile.read_text(encoding="utf-8"))
+    graph = {}
+    for package in document["package"]:
+        name = package.get("name")
+        if not isinstance(name, str) or not is_first_party(name):
+            continue
+        version = package.get("version")
+        if not isinstance(version, str) or not EXACT_VERSION.fullmatch("=" + version) or name in graph:
+            fail(f"ambiguous first-party campaign graph: {name} in {lockfile}")
+        graph[name] = version
+    validate_lockfile(lockfile, graph)
+    return graph
+
+
 def validate_cargo_source_config(base_dir: Path) -> None:
     for relative in (Path(".cargo/config.toml"), Path(".cargo/config")):
         path = base_dir / relative

@@ -228,21 +228,63 @@ def native_updaters(root=ROOT):
 
 
 def validate_registered_cargo_updaters(root=ROOT, owners=None):
+    import importlib.util
     import json
 
+    # Reuse the existing published-subject provenance authority, not a second
+    # dependency resolver or a wildcard/name list maintained in code.
+    spec = importlib.util.spec_from_file_location(
+        "published_provenance", pathlib.Path(__file__).with_name("validate-oxidebatch-provenance.py"))
+    provenance = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(provenance)
     registry = json.loads((root / "workloads.json").read_text(encoding="utf-8"))
+    policy = json.loads((root / ".github/dependency-update-policy.json").read_text(encoding="utf-8"))
     if owners is None:
         owners = native_updaters(root)
+    restrictions = ("allow", "ignore", "exclude-paths")
+    update_types = sorted("version-update:semver-" + level for level in ("major", "minor", "patch"))
+    expected = {}
     for kind in ("workloads", "fixtures"):
         for item in registry[kind]:
             directory = "/" + item["path"].strip("/")
             entry = owners.get(("cargo", directory))
             if entry is None:
                 fail("missing native Cargo updater: " + directory)
-            ignored = [rule.get("dependency-name") for rule in entry.get("ignore", [])]
-            if kind == "workloads" and "oxide-batch*" not in ignored:
-                fail("published OxideBatch subject must remain campaign-owned: " + directory)
-
+            if kind == "workloads":
+                try:
+                    subjects = provenance.validate_campaign_graph(root / item["path"])
+                except provenance.ProvenanceError as exc:
+                    fail("invalid published campaign graph: " + str(exc))
+                expected[directory] = {"ignore": [
+                    {"dependency-name": name, "update-types": update_types}
+                    for name in sorted(subjects)
+                ]}
+    for (ecosystem, directory), entry in owners.items():
+        if ecosystem != "cargo":
+            continue
+        actual = {key: entry[key] for key in restrictions if entry.get(key)}
+        if actual != expected.get(directory, {}):
+            fail("published campaign restriction must match exact graph and version-only scope: " + directory)
+    seen = set()
+    for entry in policy["entries"]:
+        scope = entry.get("provenance", {})
+        if scope.get("ecosystem") != "cargo" or "restrictions" not in scope:
+            continue
+        directory = scope.get("directory")
+        if directory in seen or directory not in expected:
+            fail("duplicate or stale Cargo restriction owner: " + str(directory))
+        seen.add(directory)
+        relative = directory.lstrip("/")
+        required = {".github/dependabot.yml", "workloads.json", relative + "/Cargo.toml",
+                    relative + "/Cargo.lock", ".github/scripts/validate-oxidebatch-provenance.py"}
+        if (entry.get("strategy") != "REVIEWED_FREEZE"
+                or entry.get("revisit", {}).get("constraint") != "EVIDENCE"
+                or scope != {"ecosystem": "cargo", "directory": directory,
+                             "restrictions": expected[directory]}
+                or set(entry.get("source_paths", [])) != required):
+            fail("invalid exact Cargo restriction owner: " + directory)
+    if seen != set(expected):
+        fail("missing exact Cargo restriction owner: " + str(sorted(set(expected) - seen)))
 
 
 def validate(root=ROOT):
