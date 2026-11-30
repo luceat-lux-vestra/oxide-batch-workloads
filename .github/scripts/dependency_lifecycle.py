@@ -323,41 +323,7 @@ def validate_sandbox_inputs(component, docker, compose, publish, repository, fai
         fail("sandbox lock and Docker build arguments differ")
     # These are physical lines of a continued Docker RUN instruction.
     # Match the literal continuation, while retaining exact hash and row counts.
-    hashes = re.findall(r'^(amd64|arm64)\) expected="([0-9a-f]{64})" ;;[ \t]*\\
-    expected = []
-    for arch in ("amd64", "arm64"):
-        asset = component.get("linux_" + arch + "_asset", {})
-        digest = asset.get("sha256", "")
-        if (asset.get("name") != f"payment-sandbox_{version}_linux_{arch}.tar.gz"
-                or not re.fullmatch(r"[0-9a-f]{64}", digest)):
-            fail("invalid sandbox release asset: " + arch)
-        expected.append((arch, digest))
-    if hashes != expected:
-        fail("sandbox lock and Docker architecture hashes differ")
-    # Guard the maintained build form; runtime smoke tests the resulting
-    # binary/control helper. This is not a general shell interpreter.
-    required = (
-        'git fetch --depth=1 origin "$PAYMENT_SANDBOX_SOURCE_REVISION"',
-        'test "$(git rev-parse HEAD)" = "$PAYMENT_SANDBOX_SOURCE_REVISION"',
-        'COPY campaign-control/main.go /src/cmd/payment-sandbox-campaign-control/main.go',
-        'archive="payment-sandbox_$' + '{PAYMENT_SANDBOX_VERSION}_linux_$' + '{TARGETARCH}.tar.gz"',
-        'url="https://github.com/' + repository + '/releases/download/v$' + '{PAYMENT_SANDBOX_VERSION}/$' + '{archive}"',
-        'echo "$expected  /tmp/$archive" | sha256sum --check -',
-    )
-    if any(value not in active for value in required):
-        fail("sandbox Docker source or checksum enforcement changed")
-    service = compose.get("services", {}).get("payment-sandbox", {})
-    if (service.get("build") != {"context": "./payment-sandbox"}
-            or set(service) & {"image", "extends", "provider"} or "include" in compose):
-        fail("sandbox Compose must use the canonical Docker build without release overrides")
-    sections = re.findall(r"^  payment-sandbox\)\n(.*?)^    ;;$", publish, re.M | re.S)
-    active_publish = "\n".join(line for line in publish.splitlines() if not line.lstrip().startswith("#"))
-    if (len(sections) != 1
-            or 'dockerfile="payment-reference/deploy/payment-sandbox/Dockerfile"' not in sections[0]
-            or 'context="payment-reference/deploy/payment-sandbox"' not in sections[0]
-            or "--build-arg" in active_publish):
-        fail("sandbox publication must use the canonical Docker build without release overrides")
-, active, re.M)
+    hashes = re.findall(r'^(amd64|arm64)\) expected="([0-9a-f]{64})" ;;[ \t]*\\$', active, re.M)
     expected = []
     for arch in ("amd64", "arm64"):
         asset = component.get("linux_" + arch + "_asset", {})
