@@ -152,6 +152,65 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(security.WorkflowSecurityError, "missing or ambiguous MSRV"):
                 lifecycle.validate_msrv_binding(root, tracked, [], [], security.fail)
 
+    def test_oci_digest_consumer_exact_service_binding(self):
+        import copy
+        manifest = ROOT / "payment-reference/deploy/longrun/image-manifest.py"
+        spec = importlib.util.spec_from_file_location("manifest_fixture", manifest)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        live = security.load_structured_yaml(ROOT / "payment-reference/deploy/longrun/compose.oci.yaml")
+        def validate(model):
+            lifecycle.validate_oci_consumer(model, module.EXPECTED, security.fail)
+        validate(live)
+        for mutation in (
+            lambda m: m["services"]["gateway"].update(image="gateway:latest"),
+            lambda m: m["services"]["gateway"].update(image=m["services"]["merchant"]["image"]),
+            lambda m: m["services"]["gateway"].update(build="."),
+            lambda m: m["services"]["gateway"].update(extends="other"),
+            lambda m: m.update(include=["other.yml"]),
+            lambda m: m["services"].pop("merchant-db"),
+            lambda m: m["services"].update(unowned={"image": "postgres"}),
+        ):
+            model = copy.deepcopy(live)
+            mutation(model)
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "OCI"):
+                validate(model)
+
+    def test_sandbox_release_inputs_fail_closed(self):
+        import copy
+        deploy = ROOT / "payment-reference/deploy"
+        lock = json.loads((deploy / "third-party.lock.json").read_text())["components"]["payment_sandbox"]
+        docker = (deploy / "payment-sandbox/Dockerfile").read_text()
+        compose = security.load_structured_yaml(deploy / "compose.yaml")
+        publish = (deploy / "longrun/publish-image.sh").read_text()
+        def validate(component=lock, build=docker, model=compose, script=publish):
+            lifecycle.validate_sandbox_inputs(component, build, model, script,
+                                              "proxynth/payment-sandbox", security.fail)
+        validate()
+        for field, value in (("release", "v9.9.9"), ("source_commit", "b" * 40)):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "sandbox"):
+                validate(component=dict(lock, **{field: value}))
+        for arch in ("amd64", "arm64"):
+            changed = copy.deepcopy(lock)
+            changed["linux_" + arch + "_asset"]["sha256"] = "b" * 64
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "architecture hashes"):
+                validate(component=changed)
+        for build in (
+            docker.replace("sha256sum --check -", "true"),
+            docker.replace('git fetch --depth=1', 'git fetch'),
+            docker + "\nARG PAYMENT_SANDBOX_VERSION=9.9.9\n",
+        ):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "sandbox"):
+                validate(build=build)
+        changed = copy.deepcopy(compose)
+        changed["services"]["payment-sandbox"]["build"]["args"] = {"PAYMENT_SANDBOX_VERSION": "9.9.9"}
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "without release overrides"):
+            validate(model=changed)
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "publication"):
+            validate(script=publish.replace('context="payment-reference/deploy/payment-sandbox"', 'context="."'))
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "publication"):
+            validate(script=publish + "\ndocker build --build-arg PAYMENT_SANDBOX_VERSION=9.9.9 .\n")
+
     def test_managed_installation_failure_cannot_report_clean(self):
         for script, outcomes in (
             ("run-hardening-drift-audit.py", "success,failure,success"),

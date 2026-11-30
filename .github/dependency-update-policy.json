@@ -397,19 +397,21 @@
         "payment-reference/deploy/longrun/compose.oci.yaml"
       ],
       "strategy": "REVIEWED_FREEZE",
-      "authority": "payment-reference/deploy/longrun/README.md",
-      "mechanism": "Source-versioned deployment bundle with required immutable image digest references",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "authority": "payment-reference/deploy/longrun/image-manifest.py, payment-reference-images.yml and deploy-oci.sh",
+      "mechanism": "Consume source-SHA-bound published immutable image references; upstream image versions remain maintained at their native source roots",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Structural exact service-to-manifest role binding; no build or literal tag; manifest/deployment tests and payment-reference runtime smoke",
       "provenance": {
         "ecosystem": "docker-compose",
-        "directory": "/payment-reference/deploy/longrun"
+        "directory": "/payment-reference/deploy/longrun",
+        "manifest_authority": "payment-reference/deploy/longrun/image-manifest.py"
       },
       "revisit": {
         "review_by": "2027-02-22",
-        "rationale": "OCI model consumes published digests, not independently updatable image tags.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "payment-reference/deploy/longrun/README.md"
+        "constraint": "EVIDENCE",
+        "rationale": "Generated digest consumer, not a freeze of an upstream dependency version. The model has no independently updateable image tags.",
+        "trigger": "Image role, source manifest, deployment contract or review deadline changes",
+        "evidence": "payment-reference/deploy/longrun/compose.oci.yaml; image-manifest.py EXPECTED and exact source SHA; payment-reference-images.yml; deploy-oci.sh; native source-root ownership"
       }
     },
     {
@@ -900,22 +902,22 @@
       "id": "payment-sandbox-release",
       "kind": "constraint",
       "source_paths": [
+        "payment-reference/deploy/third-party.lock.json",
         "payment-reference/deploy/payment-sandbox/Dockerfile",
-        "payment-reference/deploy/compose.yaml"
+        "payment-reference/deploy/compose.yaml",
+        "payment-reference/deploy/longrun/publish-image.sh",
+        "payment-reference/deploy/payment-sandbox/campaign-control/main.go"
       ],
-      "strategy": "REVIEWED_FREEZE",
-      "authority": "payment-reference/deploy/longrun/README.md; payment-sandbox/Dockerfile",
-      "mechanism": "Paired release/control-source/hash migration; requalify campaign contract",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "strategy": "UPDATE_PR",
+      "authority": "Official proxynth/payment-sandbox stable releases, release tag commit and architecture asset SHA-256",
+      "mechanism": "Existing dependency drift/review workflow; on a newer stable release, ordinary reviewed PR advances release tag, exact control source, both asset hashes, build inputs and affected runtime evidence together; no extra updater",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Independent upstream release/tag/asset digest review; lock/build/Compose/publication consistency; campaign-control and full exact-head payment-reference runtime smoke",
       "provenance": {
-        "scope": "upstream release, control source and architecture hashes"
-      },
-      "revisit": {
-        "review_by": "2027-02-22",
-        "rationale": "Campaign depends on provider control API and exact release provenance; version and source cannot advance independently.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "payment-reference/deploy/longrun/README.md; payment-sandbox/Dockerfile"
+        "repository": "proxynth/payment-sandbox",
+        "channel": "stable-release",
+        "lock": "payment-reference/deploy/third-party.lock.json",
+        "component": "payment_sandbox"
       }
     },
     {

@@ -1,5 +1,6 @@
 """Exact tracked dependency ownership, runner and managed-tool invariants."""
 import datetime as dt
+import importlib.util
 import json
 import re
 import subprocess
@@ -139,6 +140,7 @@ def validate(root, native, read_yaml, fail):
     validate_msrv_binding(root, tracked, msrv_owners, msrv_consumers, fail)
     validate_actionlint(root, tracked, lint_owners, runner_owner, read_yaml, fail)
     validate_scale_overlay(root, overlay_owners, declaration_owner, read_yaml, fail)
+    validate_provider_inputs(root, tracked, entries, declaration_owner, read_yaml, fail)
     print(f"dependency lifecycle ownership: PASS ({len(declarations)} declarations, {len(expected_workflows)} workflows, {count} runner occurrences)")
 
 
@@ -231,3 +233,125 @@ def validate_scale_overlay(root, owners, declaration_owner, read_yaml, fail):
                    or not all(isinstance(arg, str) for arg in spec["command"])
                    for spec in services.values())):
         fail("scale Compose overlay must contain only commands for native-owned base services")
+
+
+def validate_provider_inputs(root, tracked, entries, declaration_owner, read_yaml, fail):
+    """Check local coupled inputs, not upstream freshness or runtime execution."""
+    deploy = "payment-reference/deploy/"
+    oci = deploy + "longrun/compose.oci.yaml"
+    lock = deploy + "third-party.lock.json"
+    if oci not in tracked and lock not in tracked:
+        return
+    manifest = deploy + "longrun/image-manifest.py"
+    docker = deploy + "payment-sandbox/Dockerfile"
+    compose = deploy + "compose.yaml"
+    publish = deploy + "longrun/publish-image.sh"
+    control = deploy + "payment-sandbox/campaign-control/main.go"
+    required = {oci, manifest, lock, docker, compose, publish, control,
+                deploy + "longrun/deploy-oci.sh", ".github/workflows/payment-reference-images.yml"}
+    if not required <= tracked:
+        fail("missing provider input authority: " + str(sorted(required - tracked)))
+    oci_owners = [entry for entry in entries if oci in entry["source_paths"]]
+    sandbox_owners = [entry for entry in entries if entry.get("provenance", {}).get("component") == "payment_sandbox"
+                      or entry.get("id") == "payment-sandbox-release"]
+    if len(oci_owners) != 1 or len(sandbox_owners) != 1:
+        fail("missing or ambiguous provider input ownership")
+    owner = oci_owners[0]
+    if (owner["strategy"] != "REVIEWED_FREEZE" or owner["kind"] != "dependency_root"
+            or owner["source_paths"] != [oci]
+            or owner.get("revisit", {}).get("constraint") != "EVIDENCE"
+            or owner.get("provenance") != {"ecosystem": "docker-compose",
+                 "directory": "/" + deploy + "longrun", "manifest_authority": manifest}):
+        fail("invalid OCI digest consumer ownership")
+    for path in (docker, compose):
+        if declaration_owner.get(path, (None, None, None))[2] != "DEPENDABOT":
+            fail("provider source image lacks native ownership: " + path)
+    owner = sandbox_owners[0]
+    if (owner["strategy"] != "UPDATE_PR" or owner["kind"] != "constraint"
+            or "revisit" in owner
+            or set(owner["source_paths"]) != {lock, docker, compose, publish, control}
+            or owner.get("provenance") != {"repository": "proxynth/payment-sandbox",
+                 "channel": "stable-release", "lock": lock, "component": "payment_sandbox"}):
+        fail("invalid sandbox coupled release ownership")
+    spec = importlib.util.spec_from_file_location("published_image_manifest", root / manifest)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    validate_oci_consumer(read_yaml(root / oci), module.EXPECTED, fail)
+    validate_sandbox_inputs(
+        json.loads((root / lock).read_text(encoding="utf-8"))["components"]["payment_sandbox"],
+        (root / docker).read_text(encoding="utf-8"),
+        read_yaml(root / compose),
+        (root / publish).read_text(encoding="utf-8"),
+        owner["provenance"]["repository"], fail)
+
+
+def validate_oci_consumer(model, roles, fail):
+    # PostgreSQL is shared by two DB services; the fault proxy has a distinct
+    # Compose service name. All other roles bind to their own service.
+    if not {"postgres", "fault-proxy"} <= set(roles):
+        fail("OCI manifest missing shared service roles")
+    bindings = {role: env for role, env in roles.items() if role not in {"postgres", "fault-proxy"}}
+    bindings.update({"gateway-db": roles["postgres"], "merchant-db": roles["postgres"],
+                     "payment-sandbox-fault-proxy": roles["fault-proxy"]})
+    services = model.get("services", {})
+    if (set(model) - {"name", "services", "volumes", "networks"}
+            or not isinstance(services, dict) or set(services) != set(bindings)
+            or len(bindings) != len(roles) + 1 or len(set(roles.values())) != len(roles)):
+        fail("OCI model must contain only the published manifest service bindings")
+    for name, env in bindings.items():
+        service = services[name]
+        if (not isinstance(service, dict) or set(service) & {"build", "extends", "provider"}
+                or service.get("image") != "$" + "{" + env + ":?" + env + " must be an immutable digest reference}"):
+            fail("OCI service must consume its required immutable manifest digest: " + name)
+
+
+def validate_sandbox_inputs(component, docker, compose, publish, repository, fail):
+    release = component.get("release", "")
+    revision = component.get("source_commit", "")
+    if (component.get("decision") != "ADOPT" or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release)
+            or not re.fullmatch(r"[0-9a-f]{40}", revision)):
+        fail("invalid sandbox release lock")
+    version = release[1:]
+    active = "\n".join(line.strip() for line in docker.splitlines() if not line.lstrip().startswith("#"))
+    args = {}
+    for name, value in re.findall(r"^ARG (PAYMENT_SANDBOX_[A-Z_]+)=([^\n]+)$", active, re.M):
+        if name in args:
+            fail("duplicate sandbox build argument: " + name)
+        args[name] = value
+    if args != {"PAYMENT_SANDBOX_SOURCE_REPOSITORY": "https://github.com/" + repository + ".git",
+                "PAYMENT_SANDBOX_SOURCE_REVISION": revision, "PAYMENT_SANDBOX_VERSION": version}:
+        fail("sandbox lock and Docker build arguments differ")
+    hashes = re.findall(r'^(amd64|arm64)\) expected="([0-9a-f]{64})" ;;$', active, re.M)
+    expected = []
+    for arch in ("amd64", "arm64"):
+        asset = component.get("linux_" + arch + "_asset", {})
+        digest = asset.get("sha256", "")
+        if (asset.get("name") != f"payment-sandbox_{version}_linux_{arch}.tar.gz"
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            fail("invalid sandbox release asset: " + arch)
+        expected.append((arch, digest))
+    if hashes != expected:
+        fail("sandbox lock and Docker architecture hashes differ")
+    # Guard the maintained build form; runtime smoke tests the resulting
+    # binary/control helper. This is not a general shell interpreter.
+    required = (
+        'git fetch --depth=1 origin "$PAYMENT_SANDBOX_SOURCE_REVISION"',
+        'test "$(git rev-parse HEAD)" = "$PAYMENT_SANDBOX_SOURCE_REVISION"',
+        'COPY campaign-control/main.go /src/cmd/payment-sandbox-campaign-control/main.go',
+        'archive="payment-sandbox_$' + '{PAYMENT_SANDBOX_VERSION}_linux_$' + '{TARGETARCH}.tar.gz"',
+        'url="https://github.com/' + repository + '/releases/download/v$' + '{PAYMENT_SANDBOX_VERSION}/$' + '{archive}"',
+        'echo "$expected  /tmp/$archive" | sha256sum --check -',
+    )
+    if any(value not in active for value in required):
+        fail("sandbox Docker source or checksum enforcement changed")
+    service = compose.get("services", {}).get("payment-sandbox", {})
+    if (service.get("build") != {"context": "./payment-sandbox"}
+            or set(service) & {"image", "extends", "provider"} or "include" in compose):
+        fail("sandbox Compose must use the canonical Docker build without release overrides")
+    sections = re.findall(r"^  payment-sandbox\)\n(.*?)^    ;;$", publish, re.M | re.S)
+    active_publish = "\n".join(line for line in publish.splitlines() if not line.lstrip().startswith("#"))
+    if (len(sections) != 1
+            or 'dockerfile="payment-reference/deploy/payment-sandbox/Dockerfile"' not in sections[0]
+            or 'context="payment-reference/deploy/payment-sandbox"' not in sections[0]
+            or "--build-arg" in active_publish):
+        fail("sandbox publication must use the canonical Docker build without release overrides")
