@@ -167,6 +167,15 @@ stateful layer adds validation value.
 
 ## payment-sandbox image
 
+The stable upstream release, exact source commit and both architecture asset hashes
+are maintained together through a reviewed update PR, not a permanent version freeze.
+`third-party.lock.json` records release evidence; the Dockerfile is the executable
+build input. The repository lifecycle gate checks their agreement and rejects
+Compose release overrides. The OCI publication uses the same Dockerfile and context.
+For a release migration, independently verify the official release/tag/asset hashes,
+update the coupled inputs and requalify the payment-reference runtime and control helper.
+Ordinary base-image changes remain native Dependabot updates.
+
 `payment-sandbox/Dockerfile` builds a small runtime image from the exact
 v1.5.4 published Linux binary. Both amd64 and arm64 asset hashes are embedded
 and checked before installation.
