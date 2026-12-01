@@ -61,6 +61,7 @@ select_java_lts
 # payment-reference bootstrap contract before asking Gateway/Merchant to become
 # ready; otherwise Gateway correctly reports upstream authentication failure.
 wait_for_url "$killbill_base/1.0/healthcheck"
+"${reference_compose[@]}" exec -T killbill sh -s -- "$JAVA_LTS_MAJOR" < "$reference_dir/killbill/verify-runtime.sh"
 nodes="$(
   curl --fail --silent --show-error \
     -u "${KILLBILL_USERNAME}:${KILLBILL_PASSWORD}" \

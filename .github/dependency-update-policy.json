@@ -863,13 +863,14 @@
         "payment-reference/deploy/compose.yaml",
         "payment-reference/deploy/smoke.sh",
         "payment-reference/deploy/longrun/publish-image.sh",
-        "payment-recovery-postgres/ci/recovery-matrix.sh"
+        "payment-recovery-postgres/ci/recovery-matrix.sh",
+        "payment-reference/deploy/killbill/verify-runtime.sh"
       ],
       "strategy": "CHANNEL",
       "authority": "https://api.adoptium.net/v3/info/available_releases",
       "mechanism": "Canonical isolated official resolver selects newest LTS major; native setup-java fresh patch selection, benchmark exact resolved-major Maven contract and same JDK copied from Maven builder into workload-owned Kill Bill image.",
       "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
-      "validation": "Exact resolver/consumer ownership, Java/javac version gates, Maven policy and native ARM64 payment/recovery runtime qualification; no claim of upstream Java support.",
+      "validation": "Exact resolver/consumer ownership, Java/javac version gates, Maven policy, live Tomcat JVM executable proof and native ARM64 payment/recovery runtime qualification; no claim of upstream Java support.",
       "provenance": {
         "resolver": "adoptium-lts/v1",
         "resolver_path": ".github/workflows/java-lts.yml"

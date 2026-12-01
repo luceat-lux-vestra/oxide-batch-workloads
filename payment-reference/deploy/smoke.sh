@@ -287,6 +287,9 @@ else
 fi
 
 wait_for_url "${killbill_base}/1.0/healthcheck"
+if [ "$skip_build" != "true" ]; then
+  "${compose[@]}" exec -T killbill sh -s -- "$JAVA_LTS_MAJOR" < killbill/verify-runtime.sh
+fi
 
 nodes="$(
   curl --fail --silent --show-error \

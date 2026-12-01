@@ -19,6 +19,28 @@ SPEC.loader.exec_module(security)
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_java_lts_metadata_and_invalid_responses(self):
+        import os
+        helper = str(ROOT / ".github/scripts/java-lts.sh")
+        for payload, expected in (
+            ('{"most_recent_lts":25,"available_lts_releases":[21,25]}', "25"),
+            ('{"most_recent_lts":29,"available_lts_releases":[21,25,29]}', "29"),
+            ('{"most_recent_lts":25,"available_lts_releases":[25,29]}', None),
+            ('{"most_recent_lts":"25","available_lts_releases":[25]}', None),
+            ('{"most_recent_lts":25,"available_lts_releases":[]}', None),
+        ):
+            with self.subTest(payload=payload):
+                env = dict(os.environ, LTS_FIXTURE=payload)
+                result = subprocess.run(
+                    ["bash", "-c", 'source "$1"; curl() { printf "%s" "$LTS_FIXTURE"; }; resolve_java_lts', "test", helper],
+                    env=env, text=True, capture_output=True,
+                )
+                if expected is None:
+                    self.assertNotEqual(result.returncode, 0)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), expected)
+
     def test_live_tree(self):
         lifecycle.validate(ROOT, security.native_updaters(ROOT), security.load_structured_yaml, security.fail)
 
