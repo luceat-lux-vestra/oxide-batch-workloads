@@ -448,9 +448,9 @@ def validate_killbill_inputs(components, docker, db, ddl, pom, fail):
     )
     if any(value not in docker for value in java_contract):
         fail("Kill Bill wrapper must use the selected latest-LTS builder JDK")
-    prepare_runs = re.findall(r"^RUN[ \\t]+sh[ \\t]+/tmp/prepare-killbill-jvm\\.sh[^\\n]*$", docker, re.M)
+    prepare_runs = re.findall(r"^RUN[ \t]+sh[ \t]+/tmp/prepare-killbill-jvm\.sh[^\n]*$", docker, re.M)
     if (prepare_runs != ["RUN sh /tmp/prepare-killbill-jvm.sh"]
-            or re.search(r"^USER[ \\t]+root[ \\t]*$", docker, re.M)):
+            or re.search(r"^USER[ \t]+root[ \t]*$", docker, re.M)):
         fail("Kill Bill JVM preparation must preserve the non-root provider runtime")
     properties = pom.find("./{*}properties")
     for tag in ("maven.compiler.release", "maven.compiler.testRelease"):
