@@ -224,6 +224,48 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(security.WorkflowSecurityError, "publication"):
             validate(script=publish + "\ndocker build --build-arg PAYMENT_SANDBOX_VERSION=9.9.9 .\n")
 
+    def test_killbill_native_discovery_and_coupled_release(self):
+        import copy
+        import xml.etree.ElementTree as ET
+        deploy = ROOT / "payment-reference/deploy"
+        components = json.loads((deploy / "third-party.lock.json").read_text())["components"]
+        docker = (deploy / "killbill/Dockerfile").read_text()
+        db = (deploy / "killbill-db/Dockerfile").read_text()
+        ddl = (deploy / "killbill-db/killbill-ddl.lock").read_text()
+        pom = ET.parse(ROOT / "payment-reference/adapters/killbill-payment-sandbox/pom.xml").getroot()
+        def validate(c=components, d=docker, b=db, l=ddl, p=pom):
+            lifecycle.validate_killbill_inputs(c, d, b, l, p, security.fail)
+        validate()
+        lifecycle.validate_killbill_updater({"schedule": {"interval": "weekly"}}, security.fail)
+        for key in ("ignore", "allow", "exclude-paths"):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "must not restrict"):
+                lifecycle.validate_killbill_updater({key: ["fixture"]}, security.fail)
+        image = components["killbill"]["image"]
+        for changed in (docker.replace(image, "killbill/killbill:99.0.0"),
+                        docker.replace(image, image + "@" + components["killbill"]["image_index_digest"])):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "without a digest pin"):
+                validate(d=changed)
+        revision = components["killbill"]["source_commit"]
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "DDL source revision"):
+            validate(b=db.replace(revision, "a" * 40))
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "manifest header"):
+            validate(l=ddl.replace(revision, "b" * 40))
+        row = next(line for line in ddl.splitlines() if not line.startswith("#"))
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "duplicate"):
+            validate(l=ddl + "\n" + row + "\n")
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "blob verification"):
+            validate(b=db.replace('test "$actual" = "$expected"', "true"))
+        altered = copy.deepcopy(pom)
+        altered.find("./{*}parent/{*}version").text = "99.0.0"
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "Maven parent"):
+            validate(p=altered)
+        altered = copy.deepcopy(pom)
+        dependency = next(node for node in altered.findall("./{*}dependencies/{*}dependency")
+                          if node.findtext("{*}artifactId") == "killbill-api")
+        ET.SubElement(dependency, "version").text = "99.0.0"
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "inherit"):
+            validate(p=altered)
+
     def test_managed_installation_failure_cannot_report_clean(self):
         for script, outcomes in (
             ("run-hardening-drift-audit.py", "success,failure,success"),

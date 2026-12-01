@@ -1,12 +1,13 @@
-# Third-party deployment pins
+# Third-party deployment selections
 
-This directory freezes the external component inputs selected or qualified for
+This directory records the external component inputs selected or qualified for
 payment reference v1 and contains the bounded Merchant -> Gateway -> Kill Bill
 -> payment-sandbox runtime used by the canonical online-payment qualification.
 
-The source of truth for third-party selections is `third-party.lock.json`.
+`third-party.lock.json` records reviewed selections and provenance; executable
+build declarations remain maintained by their native dependency updaters.
 
-## Active v1 pins
+## Active v1 selections
 
 - Kill Bill 0.24.22.
 - payment-sandbox v1.5.4.
@@ -80,9 +81,18 @@ The fault proxy is transparent unless explicitly armed by the smoke test and
 its control listener is also loopback-only. Kill Bill and Gateway databases
 remain internal-only.
 
-Kill Bill is pinned to the qualified 0.24.22 image-index digest. Its database
-schema is assembled from the exact 0.24.22 source commit and every downloaded
-DDL is verified against its Git blob SHA before admission to the image.
+Kill Bill follows published stable image releases through native Docker
+Dependabot (prefer an official LTS channel if available). Maven discovery is
+also enabled without provider ignores. Update candidates must align the image
+release, upstream source commit, DDL manifest and Maven parent/API graph before
+merge. A source release without a published compatible image is not a reason to
+disable discovery. The maintained Dockerfile uses a release tag, not a digest
+pin; the observed image-index digest in the lock is release evidence, not an
+input selector. Campaign evidence retains actual runtime image identities.
+The DB image assembles the matching source DDL and verifies every downloaded
+blob hash. The lifecycle gate checks local alignment; independently review
+upstream tag/parent/DDL and platform availability, and run the existing full
+runtime smoke on each accepted update.
 
 The repository-owned plugin is built with `mvn verify` and installed into the
 Kill Bill bundle tree through KPM during the derived image build. Gateway is
