@@ -147,8 +147,8 @@ def validate_parent(root: ET.Element) -> None:
     modules = [text(module, "module") for module in root.findall("m:modules/m:module", NS)]
     if modules != ["raw-jdbc", "spring-batch", "jberet"]:
         raise ValidationError(f"Java reactor module order must be raw-jdbc, spring-batch, jberet; got {modules!r}")
-    if text(root.find("m:properties/m:maven.compiler.release", NS), "maven.compiler.release") != "25":
-        raise ValidationError("Java benchmark must compile for Java 25")
+    if text(root.find("m:properties/m:maven.compiler.release", NS), "maven.compiler.release") != "${env.JAVA_LTS_MAJOR}":
+        raise ValidationError("Java benchmark must compile for the resolved Java LTS")
 
 
 def validate_local_module(root: ET.Element, label: str, artifact: str) -> None:

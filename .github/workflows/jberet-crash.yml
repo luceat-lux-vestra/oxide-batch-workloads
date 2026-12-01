@@ -2,40 +2,40 @@ name: JBeret crash/restart qualification
 
 on:
   workflow_call:
+    inputs:
+      java_lts:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   jberet-crash-restart:
+    env:
+      JAVA_LTS_MAJOR: ${{ inputs.java_lts }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Setup native ARM Java 25
+      - name: Setup native ARM latest Java LTS
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
-          java-version: 25
+          java-version: ${{ inputs.java_lts }}
           check-latest: true
 
-      - name: Select Java 25
-        shell: bash --noprofile --norc -e -o pipefail {0}
+      - name: Verify selected native Java LTS
+        shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = "aarch64"
-          [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]] || { echo "::error::setup-java did not provide ARM Java 25"; exit 1; }
-          export PATH="$JAVA_HOME/bin:$PATH"
-          [[ -z "${JAVA_TOOL_OPTIONS:-}" && -z "${_JAVA_OPTIONS:-}" && -z "${JDK_JAVA_OPTIONS:-}" ]] || { echo "::error::ambient JVM tuning flags are forbidden"; exit 1; }
-          java_major="$(java -version 2>&1 | sed -n '1s/.* version "\([0-9][0-9]*\).*/\1/p')"
-          [[ "$java_major" == "25" ]] || { echo "::error::expected Java 25, got ${java_major:-unknown}"; exit 1; }
-          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
-          java -version
-          javac -version
-          mvn -version
+          source "$GITHUB_WORKSPACE/.github/scripts/java-lts.sh"
+          require_java_lts
+          printf 'JAVA_LTS_NEXT_MAJOR=%s\n' "$JAVA_LTS_NEXT_MAJOR" >> "$GITHUB_ENV"
+
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable

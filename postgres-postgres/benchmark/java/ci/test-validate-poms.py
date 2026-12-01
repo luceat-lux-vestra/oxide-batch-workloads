@@ -103,7 +103,7 @@ class CommonPomTests(unittest.TestCase):
             '<artifactId>postgres-postgres-java-benchmark</artifactId>'
             '<version>0.1.0</version><packaging>pom</packaging>'
         )
-        suffix = '<properties><maven.compiler.release>25</maven.compiler.release></properties>'
+        suffix = '<properties><maven.compiler.release>${env.JAVA_LTS_MAJOR}</maven.compiler.release></properties>'
         validator.validate_parent(
             pom(prefix + '<modules><module>raw-jdbc</module><module>spring-batch</module><module>jberet</module></modules>' + suffix)
         )

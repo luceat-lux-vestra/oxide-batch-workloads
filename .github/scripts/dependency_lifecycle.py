@@ -60,7 +60,11 @@ def validate(root, native, read_yaml, fail):
                     fail("duplicate dependency declaration owner: " + path)
                 declaration_owner[path] = (eco, directory, strategy)
         elif entry["kind"] == "runner":
-            if strategy not in {"UPDATE_PR", "REVIEWED_FREEZE"}:
+            metadata_channel = (
+                strategy == "CHANNEL" and paths == [".github/workflows/java-lts.yml"]
+                and provenance == {"label": "ubuntu-latest"}
+            )
+            if strategy not in {"UPDATE_PR", "REVIEWED_FREEZE"} and not metadata_channel:
                 fail("explicit runner needs reviewed lifecycle: " + ident)
             for path in paths:
                 if path in runner_owner:
@@ -125,7 +129,8 @@ def validate(root, native, read_yaml, fail):
             if "runs-on" not in job and "uses" in job:
                 continue
             runner = job.get("runs-on")
-            if not isinstance(runner, str) or runner != runner_owner[path] or not RUNNER.fullmatch(runner):
+            metadata_runner = path == ".github/workflows/java-lts.yml" and runner == "ubuntu-latest"
+            if not isinstance(runner, str) or runner != runner_owner[path] or not (RUNNER.fullmatch(runner) or metadata_runner):
                 fail("unowned or non-native runner: " + path)
             count += 1
             for step in job.get("steps", []):
@@ -353,6 +358,19 @@ def validate_sandbox_inputs(component, docker, compose, publish, repository, fai
         fail("sandbox Compose must use the canonical Docker build without release overrides")
     sections = re.findall(r"^  payment-sandbox\)\n(.*?)^    ;;$", publish, re.M | re.S)
     active_publish = "\n".join(line for line in publish.splitlines() if not line.lstrip().startswith("#"))
+    # Only the explicitly scoped Kill Bill builder may receive a JDK selector.
+    # The sandbox source/archive release must still have no build overrides.
+    java_args = (
+        'build_args=()\n'
+        'if [ "$service" = "killbill" ]; then\n'
+        '  source .github/scripts/java-lts.sh\n'
+        '  select_java_lts\n'
+        '  build_args=(--build-arg "JAVA_LTS_MAJOR=$JAVA_LTS_MAJOR")\n'
+        'fi'
+    )
+    if active_publish.count(java_args) != 1:
+        fail("sandbox publication lacks exact isolated Kill Bill Java build arguments")
+    active_publish = active_publish.replace(java_args, "", 1)
     if (len(sections) != 1
             or 'dockerfile="payment-reference/deploy/payment-sandbox/Dockerfile"' not in sections[0]
             or 'context="payment-reference/deploy/payment-sandbox"' not in sections[0]
@@ -415,8 +433,25 @@ def validate_killbill_inputs(components, docker, db, ddl, pom, fail):
         fail("invalid Kill Bill release evidence")
     # The digest in the evidence record is an observation, not a build selector.
     froms = re.findall(r"^\s*FROM\s+(\S+)(?:\s+AS\s+\S+)?\s*$", docker, re.M | re.I)
-    if len(froms) != 2 or froms[-1] != image or not froms[0].startswith("maven:"):
+    if (len(froms) != 2 or froms[-1] != image
+            or froms[0] != "maven:3-eclipse-temurin-${JAVA_LTS_MAJOR}"):
         fail("Kill Bill Docker runtime must track the recorded stable release tag without a digest pin")
+    java_contract = (
+        "ARG JAVA_LTS_MAJOR",
+        "COPY --from=plugin-build /opt/java/openjdk /opt/workloads-java",
+        "ENV JAVA_HOME=/opt/workloads-java",
+        "ENV JRE_HOME=/opt/workloads-java",
+        'ENV PATH="/opt/workloads-java/bin:${PATH}"',
+        'test "$major" = "$JAVA_LTS_MAJOR"',
+        'test "$(command -v java)" = "$JAVA_HOME/bin/java"',
+    )
+    if any(value not in docker for value in java_contract):
+        fail("Kill Bill wrapper must use the selected latest-LTS builder JDK")
+    properties = pom.find("./{*}properties")
+    for tag in ("maven.compiler.release", "maven.compiler.testRelease"):
+        nodes = properties.findall("{*}" + tag) if properties is not None else []
+        if [node.text for node in nodes] != ["${java.specification.version}"]:
+            fail("Kill Bill compiler and test release must follow the selected build JDK")
     args = re.findall(r"^\s*ARG\s+KILLBILL_SOURCE_COMMIT=(\S+)\s*$", db, re.M)
     schema = components["postgres"].get("killbill_schema")
     if (args != [revision] or schema != {"source_release": release, "source_commit": revision,

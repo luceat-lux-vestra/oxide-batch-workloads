@@ -75,11 +75,12 @@ operation idempotency keys. PURCHASE retains both authorize and capture keys.
 
 Adapter CI resolves the newest Java LTS from official Adoptium metadata. Maven
 compile and test targets follow the selected build JDK, without a fixed Java 11
-or 17 target. Docker qualification compares the actual provider JVM feature
-version against the plugin target and fails if it is too old. Successful
-payment-reference runtime smoke is also required. The existing Docker builder
-major remains a transitional selector pending LTS-aware builder reconciliation;
-the provider image is unchanged in this qualification candidate.
+or 17 target. The derived Kill Bill image copies the exact selected Maven builder JDK into
+a separate runtime location and sets JAVA_HOME, JRE_HOME and PATH. The provider
+release and its original entrypoint remain unchanged. Image build checks the
+resolved Java major; real payment-reference and recovery smoke must pass.
+This wrapper is a workload-owned qualification of a JVM newer than the vendor
+documented baseline, not a claim of official upstream support.
 
 ```bash
 mvn -B -ntp test

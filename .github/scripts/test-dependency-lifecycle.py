@@ -223,6 +223,9 @@ class LifecycleTests(unittest.TestCase):
             validate(script=publish.replace('context="payment-reference/deploy/payment-sandbox"', 'context="."'))
         with self.assertRaisesRegex(security.WorkflowSecurityError, "publication"):
             validate(script=publish + "\ndocker build --build-arg PAYMENT_SANDBOX_VERSION=9.9.9 .\n")
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "publication"):
+            validate(script=publish.replace('if [ "$service" = "killbill" ]; then',
+                                            'if [ "$service" = "payment-sandbox" ]; then'))
 
     def test_killbill_native_discovery_and_coupled_release(self):
         import copy
@@ -245,6 +248,18 @@ class LifecycleTests(unittest.TestCase):
                         docker.replace(image, image + "@" + components["killbill"]["image_index_digest"])):
             with self.assertRaisesRegex(security.WorkflowSecurityError, "without a digest pin"):
                 validate(d=changed)
+        for changed in (
+            docker.replace("COPY --from=plugin-build /opt/java/openjdk /opt/workloads-java", ""),
+            docker.replace("ENV JAVA_HOME=/opt/workloads-java", "ENV JAVA_HOME=/old-java"),
+            docker.replace('test "$(command -v java)" = "$JAVA_HOME/bin/java"', "true"),
+        ):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "selected latest-LTS"):
+                validate(d=changed)
+        for tag in ("maven.compiler.release", "maven.compiler.testRelease"):
+            altered = copy.deepcopy(pom)
+            altered.find("./{*}properties/{*}" + tag).text = "11"
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "release must follow"):
+                validate(p=altered)
         revision = components["killbill"]["source_commit"]
         with self.assertRaisesRegex(security.WorkflowSecurityError, "DDL source revision"):
             validate(b=db.replace(revision, "a" * 40))

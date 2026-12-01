@@ -53,6 +53,8 @@ source "$workload_dir/ci/recovery-matrix/scenarios-convergence.sh"
 
 
 "${workload_compose[@]}" up -d --wait --wait-timeout 60
+source "$repo_root/.github/scripts/java-lts.sh"
+select_java_lts
 "${reference_compose[@]}" up -d --wait --wait-timeout 120
 
 # Reference Gateway health is tenant-authenticated. Reproduce the canonical

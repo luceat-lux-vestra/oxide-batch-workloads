@@ -59,29 +59,9 @@ assert_scalar() {
   fi
 }
 
-select_java25() {
-  local pinned_java_home
-  case "$(uname -m)" in
-    x86_64) pinned_java_home="${JAVA_HOME_25_X64:-}" ;;
-    aarch64) pinned_java_home="${JAVA_HOME_25_AARCH64:-}" ;;
-    *) echo "::error::Unsupported Java 25 runner architecture" >&2; exit 1 ;;
-  esac
-  if [[ -n "$pinned_java_home" && -x "$pinned_java_home/bin/java" ]]; then
-    export JAVA_HOME="$pinned_java_home"
-    export PATH="$JAVA_HOME/bin:$PATH"
-  fi
-
-  local java_major
-  java_major="$(java -version 2>&1 | sed -n '1s/.* version "\([0-9][0-9]*\).*/\1/p')"
-  if [[ "$java_major" != "25" ]]; then
-    echo "::error::campaign #79 Java controls require Java 25, got major '${java_major:-unknown}'" >&2
-    java -version >&2 || true
-    exit 1
-  fi
-
-  java -version
-  javac -version
-  mvn -version
+select_benchmark_java() {
+  source ../.github/scripts/java-lts.sh
+  require_java_lts
 }
 
 run_raw_jdbc_static_guards() {
@@ -89,9 +69,9 @@ run_raw_jdbc_static_guards() {
   python3 benchmark/java/ci/test-validate-poms.py
   python3 benchmark/java/ci/validate-poms.py
 
-  select_java25
+  select_benchmark_java
 
-  echo "raw-jdbc build: Java 25 reactor with exact release dependencies/plugins"
+  echo "raw-jdbc build: current Java LTS reactor with exact release dependencies/plugins"
   mvn -B -ntp -f benchmark/java/pom.xml verify
 
   echo "raw-jdbc guard: resolve and inspect runtime Maven dependency graph"

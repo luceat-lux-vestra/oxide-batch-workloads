@@ -6,6 +6,7 @@ on:
     paths:
       - "payment-reference/**"
       - ".github/workflows/payment-reference-images.yml"
+      - ".github/scripts/java-lts.sh"
   workflow_dispatch: {}
 
 permissions:

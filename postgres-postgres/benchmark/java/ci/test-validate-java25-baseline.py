@@ -24,9 +24,9 @@ def pom(body: str) -> ET.Element:
 
 def root_pom(
     *,
-    property_release: str = "25",
-    compiler_release: str = "25",
-    java_range: str = "[25,26)",
+    property_release: str = "${env.JAVA_LTS_MAJOR}",
+    compiler_release: str = "${env.JAVA_LTS_MAJOR}",
+    java_range: str = "[${env.JAVA_LTS_MAJOR},${env.JAVA_LTS_NEXT_MAJOR})",
     duplicate_enforcer: bool = False,
 ) -> ET.Element:
     enforcer = (
@@ -54,7 +54,7 @@ def root_pom(
     )
 
 
-def spring_pom(*, java_range: str = "[25,26)") -> ET.Element:
+def spring_pom(*, java_range: str = "[${env.JAVA_LTS_MAJOR},${env.JAVA_LTS_NEXT_MAJOR})") -> ET.Element:
     return pom(
         "<build><plugins><plugin><groupId>org.apache.maven.plugins</groupId>"
         "<artifactId>maven-enforcer-plugin</artifactId><version>3.6.3</version>"
@@ -66,7 +66,7 @@ def spring_pom(*, java_range: str = "[25,26)") -> ET.Element:
     )
 
 
-class Java25BaselineTests(unittest.TestCase):
+class JavaLTSBaselineTests(unittest.TestCase):
     def test_accepts_exact_root_and_spring_contracts(self) -> None:
         validator.validate_root(root_pom())
         validator.validate_spring(spring_pom())

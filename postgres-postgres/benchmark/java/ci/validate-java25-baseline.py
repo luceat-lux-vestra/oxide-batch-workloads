@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed Java 25 compiler/runtime baseline contract for campaign #79."""
+"""Fail-closed Java LTS compiler/runtime baseline contract for campaign #79."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from pathlib import Path
 JAVA_ROOT = Path(__file__).resolve().parents[1]
 SPRING_ROOT = JAVA_ROOT / "spring-batch"
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
-EXPECTED_RELEASE = "25"
-EXPECTED_RANGE = "[25,26)"
+EXPECTED_RELEASE = "${env.JAVA_LTS_MAJOR}"
+EXPECTED_RANGE = "[${env.JAVA_LTS_MAJOR},${env.JAVA_LTS_NEXT_MAJOR})"
 ENFORCER_EXECUTION_ID = "enforce-java-build-contract"
 
 
@@ -99,10 +99,10 @@ def main() -> int:
         validate_root(parse(JAVA_ROOT / "pom.xml"))
         validate_spring(parse(SPRING_ROOT / "pom.xml"))
     except ValidationError as exc:
-        print(f"java25 baseline validation failed: {exc}", file=sys.stderr)
+        print(f"Java LTS baseline validation failed: {exc}", file=sys.stderr)
         return 1
 
-    print("java25 baseline validation passed")
+    print("Java LTS baseline validation passed")
     return 0
 
 

@@ -94,6 +94,12 @@ image_repo="$registry_namespace/$image_name"
 tag="sha-$source_sha-run-$GITHUB_RUN_ID-a$GITHUB_RUN_ATTEMPT"
 tag_ref="$image_repo:$tag"
 source_digest_ref=""
+build_args=()
+if [ "$service" = "killbill" ]; then
+  source .github/scripts/java-lts.sh
+  select_java_lts
+  build_args=(--build-arg "JAVA_LTS_MAJOR=$JAVA_LTS_MAJOR")
+fi
 
 if [ "$service" = "postgres" ]; then
   docker pull --platform linux/arm64 "$source_image"
@@ -103,7 +109,7 @@ if [ "$service" = "postgres" ]; then
   )"
   docker tag "$source_image" "$tag_ref"
 else
-  docker build     --pull     --platform linux/arm64     --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"     --label "org.opencontainers.image.revision=$source_sha"     --label "org.opencontainers.image.title=$image_name"     --file "$dockerfile"     --tag "$tag_ref"     "$context"
+  docker build "${build_args[@]}"     --pull     --platform linux/arm64     --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"     --label "org.opencontainers.image.revision=$source_sha"     --label "org.opencontainers.image.title=$image_name"     --file "$dockerfile"     --tag "$tag_ref"     "$context"
 fi
 
 local_arch="$(docker image inspect "$tag_ref" --format '{{.Architecture}}')"

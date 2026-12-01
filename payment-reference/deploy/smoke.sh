@@ -281,6 +281,8 @@ python3 longrun/lima/test-provisioning.py
 if [ "$skip_build" = "true" ]; then
   "${compose[@]}" up -d --no-build --pull never
 else
+  source ../../.github/scripts/java-lts.sh
+  select_java_lts
   "${compose[@]}" up -d --build
 fi
 

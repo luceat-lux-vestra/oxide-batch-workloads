@@ -21,6 +21,10 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  java-lts:
+    uses: ./.github/workflows/java-lts.yml
+    permissions: {}
+
   # Diff-scoped dependency review remains an independent semantic authority.
   # The previous separate workflow is consolidated to avoid remote status polling.
   dependency-review:
@@ -309,7 +313,9 @@ jobs:
     # guarantees the job display name is exactly `ci-shard (<workload>)`, the
     # pattern workloads-ci's Jobs-API cross-check parses.
     name: ci-shard (${{ matrix.name }})
-    needs: discover
+    needs: [discover, java-lts]
+    env:
+      JAVA_LTS_MAJOR: ${{ needs.java-lts.outputs.major }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     strategy:
@@ -321,12 +327,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup ARM Java 25 for PostgreSQL/Java workload
+      - name: Setup ARM latest Java LTS for PostgreSQL/Java workload
         if: ${{ matrix.name == 'postgres-postgres' }}
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
-          java-version: 25
+          java-version: ${{ needs.java-lts.outputs.major }}
           check-latest: true
 
       - name: Install stable Rust
@@ -709,21 +715,27 @@ jobs:
   # Scope classification is fail-closed: an unclassifiable PR enables every lane.
   jberet-clean-qualification:
     name: JBeret clean qualification
-    needs: discover
+    needs: [discover, java-lts]
     if: ${{ needs.discover.outputs.jberet_clean == 'true' }}
-    uses: $/.github/workflows/jberet-clean.yml
+    uses: ./.github/workflows/jberet-clean.yml
+    with:
+      java_lts: ${{ needs.java-lts.outputs.major }}
 
   jberet-crash-qualification:
     name: JBeret crash/restart qualification
-    needs: discover
+    needs: [discover, java-lts]
     if: ${{ needs.discover.outputs.jberet_crash == 'true' }}
-    uses: $/.github/workflows/jberet-crash.yml
+    uses: ./.github/workflows/jberet-crash.yml
+    with:
+      java_lts: ${{ needs.java-lts.outputs.major }}
 
   pr4-semantic-qualification:
     name: PR4 four-way semantic gate
-    needs: discover
+    needs: [discover, java-lts]
     if: ${{ needs.discover.outputs.pr4_semantic == 'true' }}
-    uses: $/.github/workflows/pr4-four-way-semantic.yml
+    uses: ./.github/workflows/pr4-four-way-semantic.yml
+    with:
+      java_lts: ${{ needs.java-lts.outputs.major }}
 
   repository-governance-policy:
     name: Repository governance policy
@@ -733,7 +745,9 @@ jobs:
 
   payment-reference-runtime:
     name: Payment reference runtime
-    needs: discover
+    needs: [discover, java-lts]
+    env:
+      JAVA_LTS_MAJOR: ${{ needs.java-lts.outputs.major }}
     if: ${{ needs.discover.outputs.payment_reference_runtime == 'true' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
@@ -814,6 +828,7 @@ jobs:
   # canonical real-workload completeness before scanning every workload.
   reserved-cargo-ci:
     name: Reserved Cargo Projects
+    needs: java-lts
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     permissions:
@@ -824,27 +839,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Resolve latest Java LTS for payment-reference adapter core
-        id: adapter_java_lts
-        shell: bash
-        run: |
-          set -euo pipefail
-          major="$(curl --disable --fail --silent --show-error --proto '=https' --connect-timeout 10 --max-time 30 https://api.adoptium.net/v3/info/available_releases | jq -er '
-            if (.most_recent_lts | type) == "number"
-               and (.available_lts_releases | type) == "array"
-               and (.available_lts_releases | length) > 0
-               and all(.available_lts_releases[]; type == "number" and . > 0 and floor == .)
-               and .most_recent_lts == (.available_lts_releases | max)
-            then .most_recent_lts else error("invalid Java LTS metadata") end
-          ')"
-          [[ "$major" =~ ^[1-9][0-9]*$ ]]
-          printf 'major=%s\n' "$major" >> "$GITHUB_OUTPUT"
-
       - name: Setup latest Java LTS for payment-reference adapter core
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
-          java-version: ${{ steps.adapter_java_lts.outputs.major }}
+          java-version: ${{ needs.java-lts.outputs.major }}
           check-latest: true
           cache: maven
           cache-dependency-path: payment-reference/adapters/killbill-payment-sandbox/pom.xml
@@ -881,6 +880,7 @@ jobs:
   merge-gate:
     name: Merge Gate
     needs:
+      - java-lts
       - discover
       - ci-shard
       - msrv-shard
@@ -915,7 +915,7 @@ jobs:
           always_required = {
               "discover", "ci-shard", "msrv-shard",
               "workloads-ci", "workloads-msrv", "supply-chain",
-              "reserved-cargo-ci",
+              "reserved-cargo-ci", "java-lts",
           }
           scope_outputs = needs.get("discover", {}).get("outputs", {})
           scoped = {

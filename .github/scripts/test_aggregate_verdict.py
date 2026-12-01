@@ -432,7 +432,7 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             "discover", "ci-shard", "msrv-shard", "workloads-ci", "workloads-msrv", "supply-chain", "dependency-review",
             "jberet-clean-qualification", "jberet-crash-qualification",
             "pr4-semantic-qualification", "repository-governance-policy", "payment-reference-runtime",
-            "reserved-cargo-ci", "codeql-runtime",
+            "reserved-cargo-ci", "java-lts", "codeql-runtime",
         ):
             with self.subTest(name=name):
                 self.assertIn(f"      - {name}\n", gate)
@@ -453,7 +453,7 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
         }
         names = {
             "discover", "ci-shard", "msrv-shard", "workloads-ci", "workloads-msrv", "supply-chain", "dependency-review",
-            "reserved-cargo-ci", "codeql-runtime", *scoped,
+            "reserved-cargo-ci", "java-lts", "codeql-runtime", *scoped,
         }
 
         def run(
@@ -509,6 +509,8 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             ("missing shard", {"removed": "ci-shard"}),
             ("missing dependency", {"removed": "dependency-review"}),
             ("missing reserved Cargo authority", {"removed": "reserved-cargo-ci"}),
+            ("missing Java LTS resolver", {"removed": "java-lts"}),
+            ("failed Java LTS resolver", {"changes": {"java-lts": "failure"}}),
             ("missing scoped authority", {"removed": "jberet-clean-qualification"}),
             ("missing CodeQL runtime authority", {"removed": "codeql-runtime"}),
             ("missing payment runtime authority", {"removed": "payment-reference-runtime"}),

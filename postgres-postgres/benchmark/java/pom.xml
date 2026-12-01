@@ -19,7 +19,7 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <maven.compiler.release>25</maven.compiler.release>
+    <maven.compiler.release>${env.JAVA_LTS_MAJOR}</maven.compiler.release>
   </properties>
 
   <build>
@@ -34,7 +34,7 @@
         <artifactId>maven-compiler-plugin</artifactId>
         <version>3.16.0</version>
         <configuration>
-          <release>25</release>
+          <release>${env.JAVA_LTS_MAJOR}</release>
           <compilerArgs>
             <arg>-Xlint:all</arg>
             <arg>-Werror</arg>
@@ -60,7 +60,7 @@
             <configuration>
               <rules>
                 <requireJavaVersion>
-                  <version>[25,26)</version>
+                  <version>[${env.JAVA_LTS_MAJOR},${env.JAVA_LTS_NEXT_MAJOR})</version>
                 </requireJavaVersion>
                 <requireMavenVersion>
                   <version>[3.9,4.0)</version>
