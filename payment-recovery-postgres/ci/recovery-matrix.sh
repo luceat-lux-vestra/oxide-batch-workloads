@@ -53,12 +53,15 @@ source "$workload_dir/ci/recovery-matrix/scenarios-convergence.sh"
 
 
 "${workload_compose[@]}" up -d --wait --wait-timeout 60
+source "$repo_root/.github/scripts/java-lts.sh"
+select_java_lts
 "${reference_compose[@]}" up -d --wait --wait-timeout 120
 
 # Reference Gateway health is tenant-authenticated. Reproduce the canonical
 # payment-reference bootstrap contract before asking Gateway/Merchant to become
 # ready; otherwise Gateway correctly reports upstream authentication failure.
 wait_for_url "$killbill_base/1.0/healthcheck"
+"${reference_compose[@]}" exec -T killbill sh -s -- "$JAVA_LTS_MAJOR" < "$reference_dir/killbill/verify-runtime.sh"
 nodes="$(
   curl --fail --silent --show-error \
     -u "${KILLBILL_USERNAME}:${KILLBILL_PASSWORD}" \

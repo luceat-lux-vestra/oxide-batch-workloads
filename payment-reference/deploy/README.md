@@ -95,7 +95,16 @@ upstream tag/parent/DDL and platform availability, and run the existing full
 runtime smoke on each accepted update.
 
 The repository-owned plugin is built with `mvn verify` and installed into the
-Kill Bill bundle tree through KPM during the derived image build. Gateway is
+Kill Bill bundle tree through KPM during the derived image build. The same
+latest-LTS Maven builder JDK is copied into the provider image, preserving its
+release and entrypoint. The wrapper probes the provider's legacy
+`ScavengeBeforeFullGC` option against the selected JVM and removes only that
+standalone option if explicitly rejected. All other JVM flags remain intact;
+unknown startup failures are not ignored. Compatibility must pass the real
+runtime and recovery gates. The runtime smoke and publication entrypoints resolve the LTS when
+not supplied by CI. For direct Compose builds, run
+`source .github/scripts/java-lts.sh; select_java_lts` at the repository root
+before invoking Compose. Existing OCI no-build deployments do not resolve a JDK. Gateway is
 built from the repository Rust workspace and receives Kill Bill tenant
 credentials only through environment variables.
 

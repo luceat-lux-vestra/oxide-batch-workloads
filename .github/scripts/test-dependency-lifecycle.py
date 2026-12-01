@@ -19,6 +19,28 @@ SPEC.loader.exec_module(security)
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_java_lts_metadata_and_invalid_responses(self):
+        import os
+        helper = str(ROOT / ".github/scripts/java-lts.sh")
+        for payload, expected in (
+            ('{"most_recent_lts":25,"available_lts_releases":[21,25]}', "25"),
+            ('{"most_recent_lts":29,"available_lts_releases":[21,25,29]}', "29"),
+            ('{"most_recent_lts":25,"available_lts_releases":[25,29]}', None),
+            ('{"most_recent_lts":"25","available_lts_releases":[25]}', None),
+            ('{"most_recent_lts":25,"available_lts_releases":[]}', None),
+        ):
+            with self.subTest(payload=payload):
+                env = dict(os.environ, LTS_FIXTURE=payload)
+                result = subprocess.run(
+                    ["bash", "-c", 'source "$1"; curl() { printf "%s" "$LTS_FIXTURE"; }; resolve_java_lts', "test", helper],
+                    env=env, text=True, capture_output=True,
+                )
+                if expected is None:
+                    self.assertNotEqual(result.returncode, 0)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), expected)
+
     def test_live_tree(self):
         lifecycle.validate(ROOT, security.native_updaters(ROOT), security.load_structured_yaml, security.fail)
 
@@ -223,6 +245,40 @@ class LifecycleTests(unittest.TestCase):
             validate(script=publish.replace('context="payment-reference/deploy/payment-sandbox"', 'context="."'))
         with self.assertRaisesRegex(security.WorkflowSecurityError, "publication"):
             validate(script=publish + "\ndocker build --build-arg PAYMENT_SANDBOX_VERSION=9.9.9 .\n")
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "publication"):
+            validate(script=publish.replace('if [ "$service" = "killbill" ]; then',
+                                            'if [ "$service" = "payment-sandbox" ]; then'))
+
+    def test_killbill_gc_option_migration(self):
+        import os
+        hook = ROOT / "payment-reference/deploy/killbill/prepare-jvm.sh"
+        flag = "-XX:+ScavengeBeforeFullGC"
+        for status, message, config, expected in (
+            (0, "accepted", "  " + flag + "\n-XX:+UseG1GC\n", "  " + flag + "\n-XX:+UseG1GC\n"),
+            (1, "Unrecognized VM option 'ScavengeBeforeFullGC'", "  " + flag + "\n-XX:+UseG1GC\n", "-XX:+UseG1GC\n"),
+            (1, "Unrecognized VM option 'ScavengeBeforeFullGC'", "-XX:+UseG1GC\n", "-XX:+UseG1GC\n"),
+            (1, "Unrecognized VM option 'ScavengeBeforeFullGC'", flag + " " + flag + "\n", None),
+            (1, "Unrecognized VM option 'ScavengeBeforeFullGC'", flag + "\n" + flag + "\n", None),
+            (1, "different fatal error", "  " + flag + "\n", None),
+        ):
+            with self.subTest(status=status, message=message, config=config):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = pathlib.Path(tmp)
+                    (root / "bin").mkdir()
+                    java = root / "bin/java"
+                    java.write_text('#!/bin/sh\nprintf "%s\\n" "$JAVA_FIXTURE" >&2\nexit "$JAVA_STATUS"\n')
+                    java.chmod(0o755)
+                    setenv = root / "bin/setenv.sh"
+                    setenv.write_text(config)
+                    env = dict(os.environ, JAVA_HOME=tmp, CATALINA_BASE=tmp,
+                               JAVA_FIXTURE=message, JAVA_STATUS=str(status))
+                    result = subprocess.run(["sh", str(hook)], env=env, text=True, capture_output=True)
+                    if expected is None:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(setenv.read_text(), config)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(setenv.read_text(), expected)
 
     def test_killbill_native_discovery_and_coupled_release(self):
         import copy
@@ -245,6 +301,26 @@ class LifecycleTests(unittest.TestCase):
                         docker.replace(image, image + "@" + components["killbill"]["image_index_digest"])):
             with self.assertRaisesRegex(security.WorkflowSecurityError, "without a digest pin"):
                 validate(d=changed)
+        for changed in (
+            docker.replace("COPY --from=plugin-build /opt/java/openjdk /opt/workloads-java", ""),
+            docker.replace("ENV JAVA_HOME=/opt/workloads-java", "ENV JAVA_HOME=/old-java"),
+            docker.replace('test "$(command -v java)" = "$JAVA_HOME/bin/java"', "true"),
+        ):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "selected latest-LTS"):
+                validate(d=changed)
+        for changed in (
+            docker.replace("RUN sh /tmp/prepare-killbill-jvm.sh", ""),
+            docker.replace("RUN sh /tmp/prepare-killbill-jvm.sh",
+                           "RUN sh /tmp/prepare-killbill-jvm.sh && rm /tmp/prepare-killbill-jvm.sh"),
+            docker + "\nUSER root\n",
+        ):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "non-root provider"):
+                validate(d=changed)
+        for tag in ("maven.compiler.release", "maven.compiler.testRelease"):
+            altered = copy.deepcopy(pom)
+            altered.find("./{*}properties/{*}" + tag).text = "11"
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "release must follow"):
+                validate(p=altered)
         revision = components["killbill"]["source_commit"]
         with self.assertRaisesRegex(security.WorkflowSecurityError, "DDL source revision"):
             validate(b=db.replace(revision, "a" * 40))

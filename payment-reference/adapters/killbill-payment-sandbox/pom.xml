@@ -17,9 +17,9 @@
   <description>Reference Kill Bill PaymentPluginApi bridge for payment-sandbox v1.5.4</description>
 
   <properties>
-    <!-- The shipped OSGi bundle targets the pinned Kill Bill Java 11 runtime. -->
-    <maven.compiler.release>11</maven.compiler.release>
-    <maven.compiler.testRelease>17</maven.compiler.testRelease>
+    <!-- Follow the selected build JDK; the provider image must qualify this target. -->
+    <maven.compiler.release>${java.specification.version}</maven.compiler.release>
+    <maven.compiler.testRelease>${java.specification.version}</maven.compiler.testRelease>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>6.1.3</junit.version>
     <h2.version>2.5.252</h2.version>

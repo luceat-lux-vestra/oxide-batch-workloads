@@ -14,6 +14,8 @@ compose up -d --wait --wait-timeout 60
 
 python3 benchmark/java/ci/test-validate-jberet-crash.py
 python3 benchmark/java/ci/validate-jberet-crash.py
+source ../.github/scripts/java-lts.sh
+require_java_lts
 mvn -B -ntp -f benchmark/java/pom.xml verify
 cargo run --locked -q -p postgres-postgres -- migrate
 

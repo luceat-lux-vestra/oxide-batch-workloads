@@ -19,8 +19,9 @@ candidate is a performance claim by itself.
 
 ## Frozen JVM-side contract
 
-- Java: 25 LTS. Protected CI fails if the selected runtime is not Java 25 and
-  records the concrete `java -version` / `mvn -version` output in the job log.
+- Java: newest upstream LTS at execution. Protected CI checks both java and javac
+  against the official resolved major; Maven Enforcer uses that exact major range.
+  Concrete Java/Maven versions are logged. Historical results retain their original Java 25 provenance.
 - PostgreSQL JDBC: exact `org.postgresql:postgresql:42.7.13`.
 - Spring Batch: exact stable `org.springframework.batch:spring-batch-core:6.0.5`.
 - JBeret: exact stable `org.jberet:jberet-se:3.2.0.Final`, with Jakarta Batch
@@ -151,6 +152,8 @@ primary performance comparison.
 The benchmark reactor is Maven-based:
 
 ```text
+source .github/scripts/java-lts.sh
+require_java_lts
 mvn -B -ntp -f postgres-postgres/benchmark/java/pom.xml verify
 ```
 
@@ -178,7 +181,7 @@ Spring and JBeret scoped convergence exceptions; guards Spring and raw-JDBC
 external crash/recovery controls against self-termination or transaction-
 boundary drift; and executes the four-way report/order/parser policy tests.
 Protected workload CI resolves the Java runtime dependency trees, builds the
-reactor on Java 25, and executes bounded real-PostgreSQL JBeret clean
+reactor on the current Java LTS, and executes bounded real-PostgreSQL JBeret clean
 qualification. GitHub `dependency-review` remains the diff-scoped dependency
 gate. Frozen comparison subjects such as pgjdbc, Spring Batch, and JBeret are
 advanced only by an explicit validation campaign, not routine dependency churn.

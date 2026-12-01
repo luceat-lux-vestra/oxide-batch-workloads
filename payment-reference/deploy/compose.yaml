@@ -91,6 +91,8 @@ services:
     build:
       context: ../..
       dockerfile: payment-reference/deploy/killbill/Dockerfile
+      args:
+        JAVA_LTS_MAJOR: ${JAVA_LTS_MAJOR:-}
     environment:
       KILLBILL_DAO_URL: jdbc:postgresql://killbill-db:5432/killbill
       KILLBILL_DAO_USER: killbill

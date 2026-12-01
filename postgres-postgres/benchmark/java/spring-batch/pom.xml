@@ -56,7 +56,7 @@
             <configuration>
               <rules>
                 <requireJavaVersion>
-                  <version>[25,26)</version>
+                  <version>[${env.JAVA_LTS_MAJOR},${env.JAVA_LTS_NEXT_MAJOR})</version>
                 </requireJavaVersion>
                 <requireMavenVersion>
                   <version>[3.9,4.0)</version>

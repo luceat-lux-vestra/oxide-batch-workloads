@@ -836,42 +836,45 @@
         "postgres-postgres/benchmark/java/raw-jdbc/pom.xml",
         "postgres-postgres/benchmark/java/spring-batch/pom.xml"
       ],
-      "strategy": "REVIEWED_FREEZE",
-      "authority": "postgres-postgres/README.md; benchmark Java policy and supply-chain hook",
-      "mechanism": "Explicit benchmark requalification; native updates outside reviewed comparison constraints",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "strategy": "UPDATE_PR",
+      "authority": "Retained campaign #79/#86 evidence and active Maven graph validators",
+      "mechanism": "Allow native update discovery for all comparison dependencies; exact historical observations remain immutable, proposed subject/graph changes require independent semantic requalification and refreshed evidence for new performance claims. No active Java major freeze.",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Exact-head benchmark Maven policy, real PostgreSQL semantic gates and retained evidence provenance",
       "provenance": {
-        "scope": "comparison subjects, allocator and Java baseline"
-      },
-      "revisit": {
-        "review_by": "2027-02-22",
-        "rationale": "Comparison evidence binds exact inputs; Java 25 current LTS, Maven/build/allocator and dependency comparison contracts need explicit refresh.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "postgres-postgres/README.md; benchmark Java policy and supply-chain hook"
+        "scope": "comparison subjects and allocator evidence; runtime LTS resolved independently"
       }
     },
     {
-      "id": "killbill-adapter-java-floor",
-      "kind": "constraint",
+      "id": "java-lts-channel",
+      "kind": "tool",
       "source_paths": [
-        "payment-reference/adapters/killbill-payment-sandbox/pom.xml",
+        ".github/workflows/java-lts.yml",
+        ".github/scripts/java-lts.sh",
         ".github/workflows/ci.yml",
-        "payment-reference/deploy/killbill/Dockerfile"
+        ".github/workflows/jberet-clean.yml",
+        ".github/workflows/jberet-crash.yml",
+        ".github/workflows/pr4-four-way-semantic.yml",
+        ".github/workflows/benchmark-postgres-postgres-four-way.yml",
+        "postgres-postgres/benchmark/java/pom.xml",
+        "postgres-postgres/benchmark/java/spring-batch/pom.xml",
+        "payment-reference/adapters/killbill-payment-sandbox/pom.xml",
+        "payment-reference/deploy/killbill/Dockerfile",
+        "payment-reference/deploy/compose.yaml",
+        "payment-reference/deploy/smoke.sh",
+        "payment-reference/deploy/longrun/publish-image.sh",
+        "payment-recovery-postgres/ci/recovery-matrix.sh",
+        "payment-reference/deploy/killbill/verify-runtime.sh",
+        "payment-reference/deploy/killbill/prepare-jvm.sh"
       ],
-      "strategy": "REVIEWED_FREEZE",
-      "authority": "payment-reference/README.md and adapter POM",
-      "mechanism": "Freeze only the shipped OSGi bundle Java 11 compiler release and pinned Kill Bill runtime; build/test JDK follows current Java LTS and Maven builder receives native Docker updates",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "strategy": "CHANNEL",
+      "authority": "https://api.adoptium.net/v3/info/available_releases",
+      "mechanism": "Canonical isolated official resolver selects newest LTS major; native setup-java fresh patch selection, benchmark exact resolved-major Maven contract and same JDK copied from Maven builder into workload-owned Kill Bill image.",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Exact resolver/consumer ownership, Java/javac version gates, Maven policy, live Tomcat JVM executable proof and native ARM64 payment/recovery runtime qualification; no claim of upstream Java support.",
       "provenance": {
-        "java": "11"
-      },
-      "revisit": {
-        "review_by": "2027-02-22",
-        "rationale": "Kill Bill Java 11 OSGi runtime compatibility; build and test JDK are not frozen by this constraint.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "payment-reference/README.md and adapter POM"
+        "resolver": "adoptium-lts/v1",
+        "resolver_path": ".github/workflows/java-lts.yml"
       }
     },
     {
@@ -933,6 +936,7 @@
         ".github/workflows/fast-branch.yml",
         ".github/workflows/hardening-drift-audit-policy.yml",
         ".github/workflows/hardening-drift-audit.yml",
+        ".github/workflows/java-lts.yml",
         ".github/workflows/jberet-clean.yml",
         ".github/workflows/jberet-crash.yml",
         ".github/workflows/label-automation.yml",
@@ -981,6 +985,21 @@
         "ecosystem": "github-actions",
         "directory": "/",
         "action": "taiki-e/install-action"
+      }
+    },
+    {
+      "id": "java-lts-metadata-runner",
+      "kind": "runner",
+      "source_paths": [
+        ".github/workflows/java-lts.yml"
+      ],
+      "strategy": "CHANNEL",
+      "authority": "https://github.com/actions/runner-images",
+      "mechanism": "Hosted ubuntu-latest for architecture-independent read-only public metadata; no workload builds or test evidence on this runner.",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Exact isolated canonical resolver and local workflow runner ownership",
+      "provenance": {
+        "label": "ubuntu-latest"
       }
     }
   ]
