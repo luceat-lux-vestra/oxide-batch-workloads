@@ -8,7 +8,11 @@
       "source_tag": "killbill-0.24.22",
       "source_commit": "4f3fa45dbb044ed5d65cccebb0beadbc5d1b2899",
       "image": "killbill/killbill:0.24.22",
-      "image_index_digest": "sha256:e135615bd14f8ff52d258a4b6a936b4cd0276e30a874a7e2c4690f7a1e28f7f1"
+      "image_index_digest": "sha256:e135615bd14f8ff52d258a4b6a936b4cd0276e30a874a7e2c4690f7a1e28f7f1",
+      "maven_parent": {
+        "coordinate": "org.kill-bill.billing:killbill-oss-parent",
+        "version": "0.146.87"
+      }
     },
     "payment_sandbox": {
       "decision": "ADOPT",

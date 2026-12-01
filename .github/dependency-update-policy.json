@@ -878,24 +878,23 @@
       "id": "killbill-ddl-source",
       "kind": "constraint",
       "source_paths": [
+        ".github/dependabot.yml",
         "payment-reference/adapters/killbill-payment-sandbox/pom.xml",
         "payment-reference/deploy/killbill-db/Dockerfile",
         "payment-reference/deploy/killbill-db/killbill-ddl.lock",
-        "payment-reference/deploy/killbill/Dockerfile"
+        "payment-reference/deploy/killbill/Dockerfile",
+        "payment-reference/deploy/third-party.lock.json"
       ],
-      "strategy": "REVIEWED_FREEZE",
-      "authority": "payment-reference/deploy/killbill-db/Dockerfile; killbill-ddl.lock",
-      "mechanism": "Paired schema/application/API migration with lock and integration checks",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "strategy": "UPDATE_PR",
+      "authority": "Official Kill Bill published stable Docker releases, corresponding upstream release source and Maven parent; third-party.lock.json is reviewed release evidence",
+      "mechanism": "Native Docker and Maven Dependabot discovery without provider ignores. Review and complete each candidate as necessary so the published image release, source commit, DDL manifest and provider parent/API graph agree; no permanent source digest pin or version freeze. Prefer official supported LTS if available; otherwise stable published release.",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Local coupled input and unrestricted native ownership checks; independently verify upstream release source, effective Maven graph, image/platform availability and recorded digest, exact-head build and actual payment runtime smoke. Digest recorded as evidence, not Dockerfile selector.",
       "provenance": {
-        "scope": "Kill Bill application/schema/API paired source"
-      },
-      "revisit": {
-        "review_by": "2027-02-22",
-        "rationale": "Application schema and plugin ABI must match pinned Kill Bill release; source commit and blob hashes coupled.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "payment-reference/deploy/killbill-db/Dockerfile; killbill-ddl.lock"
+        "repository": "killbill/killbill",
+        "channel": "published-stable-release",
+        "lock": "payment-reference/deploy/third-party.lock.json",
+        "component": "killbill"
       }
     },
     {

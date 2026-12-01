@@ -141,6 +141,7 @@ def validate(root, native, read_yaml, fail):
     validate_actionlint(root, tracked, lint_owners, runner_owner, read_yaml, fail)
     validate_scale_overlay(root, overlay_owners, declaration_owner, read_yaml, fail)
     validate_provider_inputs(root, tracked, entries, declaration_owner, read_yaml, fail)
+    validate_killbill_ownership(root, tracked, entries, declaration_owner, native, fail)
     print(f"dependency lifecycle ownership: PASS ({len(declarations)} declarations, {len(expected_workflows)} workflows, {count} runner occurrences)")
 
 
@@ -357,3 +358,97 @@ def validate_sandbox_inputs(component, docker, compose, publish, repository, fai
             or 'context="payment-reference/deploy/payment-sandbox"' not in sections[0]
             or "--build-arg" in active_publish):
         fail("sandbox publication must use the canonical Docker build without release overrides")
+
+
+def validate_killbill_ownership(root, tracked, entries, declaration_owner, native, fail):
+    deploy = "payment-reference/deploy/"
+    lock = deploy + "third-party.lock.json"
+    if lock not in tracked:
+        return
+    docker = deploy + "killbill/Dockerfile"
+    db = deploy + "killbill-db/Dockerfile"
+    ddl = deploy + "killbill-db/killbill-ddl.lock"
+    pom = "payment-reference/adapters/killbill-payment-sandbox/pom.xml"
+    required = {lock, docker, db, ddl, pom, ".github/dependabot.yml"}
+    owners = [entry for entry in entries if entry.get("id") == "killbill-ddl-source"
+              or entry.get("provenance", {}).get("component") == "killbill"]
+    if not required <= tracked or len(owners) != 1:
+        fail("missing or ambiguous Kill Bill release ownership")
+    owner = owners[0]
+    if (owner["kind"] != "constraint" or owner["strategy"] != "UPDATE_PR"
+            or "revisit" in owner or set(owner["source_paths"]) != required
+            or owner.get("provenance") != {"repository": "killbill/killbill",
+                "channel": "published-stable-release", "lock": lock, "component": "killbill"}):
+        fail("invalid Kill Bill coupled release ownership")
+    for path in (docker, pom, db):
+        if declaration_owner.get(path, (None, None, None))[2] != "DEPENDABOT":
+            fail("Kill Bill dependency root lacks native ownership: " + path)
+    for path in (docker, pom):
+        eco, directory, _ = declaration_owner[path]
+        validate_killbill_updater(native[(eco, directory)], fail)
+    components = json.loads((root / lock).read_text(encoding="utf-8"))["components"]
+    validate_killbill_inputs(
+        components, (root / docker).read_text(encoding="utf-8"),
+        (root / db).read_text(encoding="utf-8"),
+        (root / ddl).read_text(encoding="utf-8"),
+        ET.parse(root / pom).getroot(), fail)
+
+
+def validate_killbill_updater(entry, fail):
+    # Discovery stays enabled. Compatibility is checked on the proposed change,
+    # not by suppressing new versions or security updates.
+    if any(entry.get(key) for key in ("ignore", "allow", "exclude-paths")):
+        fail("Kill Bill native updater must not restrict dependency discovery")
+
+
+def validate_killbill_inputs(components, docker, db, ddl, pom, fail):
+    """Local coherence only; upstream release/ABI and runtime checks are separate."""
+    component = components["killbill"]
+    release = component.get("release", "")
+    revision = component.get("source_commit", "")
+    image = "killbill/killbill:" + release
+    if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", release)
+            or component.get("image") != image
+            or component.get("source_tag") != "killbill-" + release
+            or not re.fullmatch(r"[0-9a-f]{40}", revision)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", component.get("image_index_digest", ""))):
+        fail("invalid Kill Bill release evidence")
+    # The digest in the evidence record is an observation, not a build selector.
+    froms = re.findall(r"^\s*FROM\s+(\S+)(?:\s+AS\s+\S+)?\s*$", docker, re.M | re.I)
+    if len(froms) != 2 or froms[-1] != image or not froms[0].startswith("maven:"):
+        fail("Kill Bill Docker runtime must track the recorded stable release tag without a digest pin")
+    args = re.findall(r"^\s*ARG\s+KILLBILL_SOURCE_COMMIT=(\S+)\s*$", db, re.M)
+    schema = components["postgres"].get("killbill_schema")
+    if (args != [revision] or schema != {"source_release": release, "source_commit": revision,
+            "lock_manifest": "payment-reference/deploy/killbill-db/killbill-ddl.lock"}):
+        fail("Kill Bill DDL source revision differs from release evidence")
+    lines = ddl.splitlines()
+    if not lines or lines[0] != f"# Kill Bill {release} source commit: {revision}":
+        fail("Kill Bill DDL manifest header differs from release evidence")
+    paths = set()
+    for line in lines[1:]:
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = re.fullmatch(r"([0-9a-f]{40}) ([A-Za-z0-9_/-]+/ddl(?:-postgresql)?\.sql)", line)
+        if not match or match[2] in paths:
+            fail("invalid or duplicate Kill Bill DDL manifest row")
+        paths.add(match[2])
+    if not paths:
+        fail("empty Kill Bill DDL manifest")
+    # Actual downloaded DDL blobs are checked by the DB image build. The
+    # complete upstream DDL inventory and tag commit are reviewed on migration.
+    if 'test "$actual" = "$expected"' not in db:
+        fail("Kill Bill DDL blob verification missing")
+    parent = pom.find("./{*}parent")
+    coord = tuple(parent.findtext("{*}" + name) for name in ("groupId", "artifactId", "version")) if parent is not None else ()
+    expected = component.get("maven_parent", {})
+    if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", expected.get("version", ""))
+            or coord != ("org.kill-bill.billing", "killbill-oss-parent", expected.get("version"))
+            or expected.get("coordinate") != "org.kill-bill.billing:killbill-oss-parent"):
+        fail("Kill Bill Maven parent differs from release evidence")
+    # All provider APIs must remain aligned to the release parent; a newly
+    # proposed explicit override needs a deliberate change to this contract.
+    dependencies = pom.findall(".//{*}dependencies/{*}dependency")
+    if any((node.findtext("{*}groupId") or "").startswith("org.kill-bill.")
+            and node.find("{*}version") is not None for node in dependencies):
+        fail("Kill Bill API versions must inherit the qualified release parent")

@@ -162,9 +162,6 @@ updates:
       time: "09:25"
       timezone: Asia/Seoul
     open-pull-requests-limit: 5
-    ignore:
-      # Provider parent and API are qualified with the deployed Kill Bill release.
-      - dependency-name: "org.kill-bill.*:*"
     labels:
       - dependencies
 
@@ -204,9 +201,6 @@ updates:
       time: "09:42"
       timezone: Asia/Seoul
     open-pull-requests-limit: 5
-    ignore:
-      # Provider application, DDL source and plugin ABI advance together.
-      - dependency-name: "killbill/killbill"
     labels:
       - dependencies
 
