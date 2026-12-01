@@ -249,6 +249,37 @@ class LifecycleTests(unittest.TestCase):
             validate(script=publish.replace('if [ "$service" = "killbill" ]; then',
                                             'if [ "$service" = "payment-sandbox" ]; then'))
 
+    def test_killbill_gc_option_migration(self):
+        import os
+        hook = ROOT / "payment-reference/deploy/killbill/prepare-jvm.sh"
+        flag = "-XX:+ScavengeBeforeFullGC"
+        for status, message, config, expected in (
+            (0, "accepted", "  " + flag + "\n-XX:+UseG1GC\n", "  " + flag + "\n-XX:+UseG1GC\n"),
+            (1, "Unrecognized VM option 'ScavengeBeforeFullGC'", "  " + flag + "\n-XX:+UseG1GC\n", "-XX:+UseG1GC\n"),
+            (1, "Unrecognized VM option 'ScavengeBeforeFullGC'", "-XX:+UseG1GC\n", "-XX:+UseG1GC\n"),
+            (1, "Unrecognized VM option 'ScavengeBeforeFullGC'", flag + " " + flag + "\n", None),
+            (1, "Unrecognized VM option 'ScavengeBeforeFullGC'", flag + "\n" + flag + "\n", None),
+            (1, "different fatal error", "  " + flag + "\n", None),
+        ):
+            with self.subTest(status=status, message=message, config=config):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = pathlib.Path(tmp)
+                    (root / "bin").mkdir()
+                    java = root / "bin/java"
+                    java.write_text('#!/bin/sh\nprintf "%s\\n" "$JAVA_FIXTURE" >&2\nexit "$JAVA_STATUS"\n')
+                    java.chmod(0o755)
+                    setenv = root / "bin/setenv.sh"
+                    setenv.write_text(config)
+                    env = dict(os.environ, JAVA_HOME=tmp, CATALINA_BASE=tmp,
+                               JAVA_FIXTURE=message, JAVA_STATUS=str(status))
+                    result = subprocess.run(["sh", str(hook)], env=env, text=True, capture_output=True)
+                    if expected is None:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(setenv.read_text(), config)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(setenv.read_text(), expected)
+
     def test_killbill_native_discovery_and_coupled_release(self):
         import copy
         import xml.etree.ElementTree as ET
@@ -274,6 +305,7 @@ class LifecycleTests(unittest.TestCase):
             docker.replace("COPY --from=plugin-build /opt/java/openjdk /opt/workloads-java", ""),
             docker.replace("ENV JAVA_HOME=/opt/workloads-java", "ENV JAVA_HOME=/old-java"),
             docker.replace('test "$(command -v java)" = "$JAVA_HOME/bin/java"', "true"),
+            docker.replace("RUN sh /tmp/prepare-killbill-jvm.sh && rm /tmp/prepare-killbill-jvm.sh", ""),
         ):
             with self.assertRaisesRegex(security.WorkflowSecurityError, "selected latest-LTS"):
                 validate(d=changed)

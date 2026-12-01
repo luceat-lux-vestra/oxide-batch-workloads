@@ -27,6 +27,9 @@ RUN set -eu; settings="$(java -XshowSettings:properties -version 2>&1)"; \
     test "$(command -v java)" = "$JAVA_HOME/bin/java"; \
     java -version
 
+COPY payment-reference/deploy/killbill/prepare-jvm.sh /tmp/prepare-killbill-jvm.sh
+RUN sh /tmp/prepare-killbill-jvm.sh && rm /tmp/prepare-killbill-jvm.sh
+
 COPY --from=plugin-build /src/target/killbill-payment-sandbox-plugin-0.1.0-SNAPSHOT.jar /tmp/killbill-payment-sandbox-plugin-0.1.0-SNAPSHOT.jar
 
 RUN "$KPM_INSTALL_DIR/kpm-latest/kpm" install_java_plugin payment-sandbox \

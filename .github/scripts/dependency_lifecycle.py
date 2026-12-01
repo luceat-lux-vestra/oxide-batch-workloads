@@ -444,6 +444,8 @@ def validate_killbill_inputs(components, docker, db, ddl, pom, fail):
         'ENV PATH="/opt/workloads-java/bin:${PATH}"',
         'test "$major" = "$JAVA_LTS_MAJOR"',
         'test "$(command -v java)" = "$JAVA_HOME/bin/java"',
+        "COPY payment-reference/deploy/killbill/prepare-jvm.sh /tmp/prepare-killbill-jvm.sh",
+        "RUN sh /tmp/prepare-killbill-jvm.sh && rm /tmp/prepare-killbill-jvm.sh",
     )
     if any(value not in docker for value in java_contract):
         fail("Kill Bill wrapper must use the selected latest-LTS builder JDK")

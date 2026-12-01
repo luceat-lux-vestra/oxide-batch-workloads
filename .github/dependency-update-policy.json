@@ -864,7 +864,8 @@
         "payment-reference/deploy/smoke.sh",
         "payment-reference/deploy/longrun/publish-image.sh",
         "payment-recovery-postgres/ci/recovery-matrix.sh",
-        "payment-reference/deploy/killbill/verify-runtime.sh"
+        "payment-reference/deploy/killbill/verify-runtime.sh",
+        "payment-reference/deploy/killbill/prepare-jvm.sh"
       ],
       "strategy": "CHANNEL",
       "authority": "https://api.adoptium.net/v3/info/available_releases",
