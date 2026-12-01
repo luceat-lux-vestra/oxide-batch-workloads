@@ -305,9 +305,16 @@ class LifecycleTests(unittest.TestCase):
             docker.replace("COPY --from=plugin-build /opt/java/openjdk /opt/workloads-java", ""),
             docker.replace("ENV JAVA_HOME=/opt/workloads-java", "ENV JAVA_HOME=/old-java"),
             docker.replace('test "$(command -v java)" = "$JAVA_HOME/bin/java"', "true"),
-            docker.replace("RUN sh /tmp/prepare-killbill-jvm.sh && rm /tmp/prepare-killbill-jvm.sh", ""),
         ):
             with self.assertRaisesRegex(security.WorkflowSecurityError, "selected latest-LTS"):
+                validate(d=changed)
+        for changed in (
+            docker.replace("RUN sh /tmp/prepare-killbill-jvm.sh", ""),
+            docker.replace("RUN sh /tmp/prepare-killbill-jvm.sh",
+                           "RUN sh /tmp/prepare-killbill-jvm.sh && rm /tmp/prepare-killbill-jvm.sh"),
+            docker + "\nUSER root\n",
+        ):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "non-root provider"):
                 validate(d=changed)
         for tag in ("maven.compiler.release", "maven.compiler.testRelease"):
             altered = copy.deepcopy(pom)

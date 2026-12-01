@@ -28,7 +28,9 @@ RUN set -eu; settings="$(java -XshowSettings:properties -version 2>&1)"; \
     java -version
 
 COPY payment-reference/deploy/killbill/prepare-jvm.sh /tmp/prepare-killbill-jvm.sh
-RUN sh /tmp/prepare-killbill-jvm.sh && rm /tmp/prepare-killbill-jvm.sh
+# The provider image runs as its non-root Tomcat owner. /tmp is sticky and the
+# COPY above is root-owned, so execute the verified helper without unlinking it.
+RUN sh /tmp/prepare-killbill-jvm.sh
 
 COPY --from=plugin-build /src/target/killbill-payment-sandbox-plugin-0.1.0-SNAPSHOT.jar /tmp/killbill-payment-sandbox-plugin-0.1.0-SNAPSHOT.jar
 

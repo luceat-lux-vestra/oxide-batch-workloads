@@ -445,10 +445,13 @@ def validate_killbill_inputs(components, docker, db, ddl, pom, fail):
         'test "$major" = "$JAVA_LTS_MAJOR"',
         'test "$(command -v java)" = "$JAVA_HOME/bin/java"',
         "COPY payment-reference/deploy/killbill/prepare-jvm.sh /tmp/prepare-killbill-jvm.sh",
-        "RUN sh /tmp/prepare-killbill-jvm.sh && rm /tmp/prepare-killbill-jvm.sh",
     )
     if any(value not in docker for value in java_contract):
         fail("Kill Bill wrapper must use the selected latest-LTS builder JDK")
+    prepare_runs = re.findall(r"^RUN[ \\t]+sh[ \\t]+/tmp/prepare-killbill-jvm\\.sh[^\\n]*$", docker, re.M)
+    if (prepare_runs != ["RUN sh /tmp/prepare-killbill-jvm.sh"]
+            or re.search(r"^USER[ \\t]+root[ \\t]*$", docker, re.M)):
+        fail("Kill Bill JVM preparation must preserve the non-root provider runtime")
     properties = pom.find("./{*}properties")
     for tag in ("maven.compiler.release", "maven.compiler.testRelease"):
         nodes = properties.findall("{*}" + tag) if properties is not None else []
