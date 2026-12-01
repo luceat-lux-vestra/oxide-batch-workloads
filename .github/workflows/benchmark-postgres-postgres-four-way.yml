@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   java-lts:
-    uses: ./.github/workflows/java-lts.yml
+    uses: $/.github/workflows/java-lts.yml
     permissions: {}
 
   four-way:

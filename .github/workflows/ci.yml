@@ -22,7 +22,7 @@ env:
 
 jobs:
   java-lts:
-    uses: ./.github/workflows/java-lts.yml
+    uses: $/.github/workflows/java-lts.yml
     permissions: {}
 
   # Diff-scoped dependency review remains an independent semantic authority.
@@ -717,7 +717,7 @@ jobs:
     name: JBeret clean qualification
     needs: [discover, java-lts]
     if: ${{ needs.discover.outputs.jberet_clean == 'true' }}
-    uses: ./.github/workflows/jberet-clean.yml
+    uses: $/.github/workflows/jberet-clean.yml
     with:
       java_lts: ${{ needs.java-lts.outputs.major }}
 
@@ -725,7 +725,7 @@ jobs:
     name: JBeret crash/restart qualification
     needs: [discover, java-lts]
     if: ${{ needs.discover.outputs.jberet_crash == 'true' }}
-    uses: ./.github/workflows/jberet-crash.yml
+    uses: $/.github/workflows/jberet-crash.yml
     with:
       java_lts: ${{ needs.java-lts.outputs.major }}
 
@@ -733,7 +733,7 @@ jobs:
     name: PR4 four-way semantic gate
     needs: [discover, java-lts]
     if: ${{ needs.discover.outputs.pr4_semantic == 'true' }}
-    uses: ./.github/workflows/pr4-four-way-semantic.yml
+    uses: $/.github/workflows/pr4-four-way-semantic.yml
     with:
       java_lts: ${{ needs.java-lts.outputs.major }}
 
