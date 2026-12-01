@@ -852,26 +852,21 @@
       }
     },
     {
-      "id": "killbill-adapter-java-floor",
+      "id": "killbill-adapter-java-lts",
       "kind": "constraint",
       "source_paths": [
         "payment-reference/adapters/killbill-payment-sandbox/pom.xml",
         ".github/workflows/ci.yml",
         "payment-reference/deploy/killbill/Dockerfile"
       ],
-      "strategy": "REVIEWED_FREEZE",
-      "authority": "payment-reference/README.md and adapter POM",
-      "mechanism": "Freeze only the shipped OSGi bundle Java 11 compiler release and pinned Kill Bill runtime; build/test JDK follows current Java LTS and Maven builder receives native Docker updates",
-      "owner": "luceat-lux-vestra/oxide-batch-workloads#371",
-      "validation": "Required exact-head CI and applicable native updater/runtime evidence",
+      "strategy": "UPDATE_PR",
+      "authority": "https://api.adoptium.net/v3/info/available_releases; actual Kill Bill image JVM and plugin runtime smoke",
+      "mechanism": "Adapter CI resolves newest official LTS; compiler and test target follow the actual selected build JDK. The Docker builder tag is a transitional native update candidate, not an independently approved LTS channel; qualify and reconcile it before acceptance. Require the provider JVM to support the plugin target; do not automatically lower it.",
+      "owner": "luceat-lux-vestra/oxide-batch-workloads#401",
+      "validation": "Exact-head Maven verify, Docker runtime/target feature comparison, existing real payment-reference runtime smoke, and review of Docker builder LTS selection.",
       "provenance": {
-        "java": "11"
-      },
-      "revisit": {
-        "review_by": "2027-02-22",
-        "rationale": "Kill Bill Java 11 OSGi runtime compatibility; build and test JDK are not frozen by this constraint.",
-        "trigger": "New upstream GA/release, qualification campaign, security exposure or review deadline",
-        "evidence": "payment-reference/README.md and adapter POM"
+        "channel": "latest-lts",
+        "provider": "killbill/killbill"
       }
     },
     {

@@ -73,10 +73,13 @@ operation idempotency keys. PURCHASE retains both authorize and capture keys.
 
 ## Validation
 
-Build and tests use Java 25 LTS and Maven. JUnit 6 requires Java 17 or newer;
-test sources target Java 17. The shipped OSGi plugin remains compiled with
-`--release 11` for the pinned Kill Bill runtime. The Docker builder uses the
-same Java LTS while the final Kill Bill runtime image remains unchanged.
+Adapter CI resolves the newest Java LTS from official Adoptium metadata. Maven
+compile and test targets follow the selected build JDK, without a fixed Java 11
+or 17 target. Docker qualification compares the actual provider JVM feature
+version against the plugin target and fails if it is too old. Successful
+payment-reference runtime smoke is also required. The existing Docker builder
+major remains a transitional selector pending LTS-aware builder reconciliation;
+the provider image is unchanged in this qualification candidate.
 
 ```bash
 mvn -B -ntp test
