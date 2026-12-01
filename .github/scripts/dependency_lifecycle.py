@@ -446,6 +446,19 @@ def validate_killbill_inputs(components, docker, db, ddl, pom, fail):
             or coord != ("org.kill-bill.billing", "killbill-oss-parent", expected.get("version"))
             or expected.get("coordinate") != "org.kill-bill.billing:killbill-oss-parent"):
         fail("Kill Bill Maven parent differs from release evidence")
+    # Keep the artifact compatibility contract independent of the JDK used
+    # to build/test it. Do not infer the provider JVM version from this target.
+    properties = pom.findall("./{*}properties/{*}maven.compiler.release")
+    compiler_plugins = [
+        node for node in pom.findall("./{*}build/{*}plugins/{*}plugin")
+        if node.findtext("{*}groupId") == "org.apache.maven.plugins"
+        and node.findtext("{*}artifactId") == "maven-compiler-plugin"
+    ]
+    releases = (compiler_plugins[0].findall("./{*}configuration/{*}release")
+                if len(compiler_plugins) == 1 else [])
+    if ([node.text for node in properties] != ["11"]
+            or [node.text for node in releases] != ["${maven.compiler.release}"]):
+        fail("Kill Bill adapter Java 11 compiler release contract changed")
     # All provider APIs must remain aligned to the release parent; a newly
     # proposed explicit override needs a deliberate change to this contract.
     dependencies = pom.findall(".//{*}dependencies/{*}dependency")

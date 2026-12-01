@@ -260,6 +260,20 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(security.WorkflowSecurityError, "Maven parent"):
             validate(p=altered)
         altered = copy.deepcopy(pom)
+        altered.find("./{*}properties/{*}maven.compiler.release").text = "25"
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "Java 11 compiler release"):
+            validate(p=altered)
+        altered = copy.deepcopy(pom)
+        ET.SubElement(altered.find("./{*}properties"), "maven.compiler.release").text = "11"
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "Java 11 compiler release"):
+            validate(p=altered)
+        altered = copy.deepcopy(pom)
+        compiler = next(node for node in altered.findall("./{*}build/{*}plugins/{*}plugin")
+                        if node.findtext("{*}artifactId") == "maven-compiler-plugin")
+        compiler.find("./{*}configuration/{*}release").text = "25"
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "Java 11 compiler release"):
+            validate(p=altered)
+        altered = copy.deepcopy(pom)
         dependency = next(node for node in altered.findall("./{*}dependencies/{*}dependency")
                           if node.findtext("{*}artifactId") == "killbill-api")
         ET.SubElement(dependency, "version").text = "99.0.0"
