@@ -11,6 +11,11 @@ recovery without treating batch completion as proof of business convergence.
 
 ## Exact published subject
 
+Before changing the PostgreSQL image major or starting an existing Compose
+project, follow the [retained-state upgrade guidance](../README.md#postgresql-compose-upgrades-and-retained-state).
+The current runnable image is declared in `docker-compose.yml`; historical
+qualification results retain their original database version.
+
 ```toml
 oxide-batch = { version = "=0.7.0", features = ["postgres"] }
 ```

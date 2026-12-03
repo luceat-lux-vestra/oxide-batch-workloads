@@ -26,6 +26,48 @@ inside OxideBatch. Specific schedulers, brokers, dashboards, secret stores, and
 orchestration platforms remain external unless workload evidence demonstrates a
 missing framework-neutral contract.
 
+## PostgreSQL Compose upgrades and retained state
+
+The five standalone workload Compose manifests (CSV, PostgreSQL-to-PostgreSQL,
+local partition, payment recovery, and payment reconciliation) declare their
+current database image versions in their respective `docker-compose.yml` files.
+Native Dependabot owns image updates; retained campaign reports name the actual
+historical environment and are not relabelled when the image changes.
+
+A PostgreSQL major version change is **not** an in-place data-directory upgrade.
+The named volume mounted at `/var/lib/postgresql` may contain the old major's
+cluster, including workload and OxideBatch restart metadata. Merely switching
+the image or the mount path does not migrate that cluster.
+
+- Before changing the checkout or starting an upgraded image, identify the
+  existing Compose project, image, database major and volume. Stop writers;
+  keep the old image/configuration and preserve the old volume. For retained
+  data, take and independently verify a PostgreSQL logical backup (including
+  required roles and database objects) while the old cluster is accessible.
+- For a **fresh qualification**, stop the old stack without removing volumes.
+  From the selected workload directory, choose a new, unused Compose project
+  name and start it with `docker compose -p <unused-project> up -d --wait`.
+  The standalone manifests use project-scoped named volumes and fixed host
+  ports, so the previous stack must not still occupy that port. Check that the
+  new project uses a different volume and verify the actual server version
+  before running that workload's migrate, seed, and validation procedures.
+  This is a clean test, not proof that prior durable jobs can resume.
+- For **retained state**, do not start the new server on the old data directory.
+  Use PostgreSQL's supported major-upgrade procedure or restore the verified
+  logical backup into a separate new cluster. Verify schema/data, roles,
+  framework metadata, and workload-specific independent correctness and
+  restart checks before allowing writes. Keep the old cluster for rollback
+  until the new one is accepted. See the
+  [official PostgreSQL upgrade documentation](https://www.postgresql.org/docs/current/upgrading.html).
+- Do not run `docker compose down -v` or `docker volume rm` against a retained
+  project. Some CI scripts intentionally destroy their disposable qualification
+  volumes; use those scripts only with an isolated disposable environment,
+  never an existing retained-state project.
+
+The separate payment-reference multi-service deployment has coupled provider,
+schema, image and evidence inputs; use its own deployment and migration
+contract rather than applying the standalone steps to that stack.
+
 ## Workloads
 
 | Path | Release validated | Purpose |
