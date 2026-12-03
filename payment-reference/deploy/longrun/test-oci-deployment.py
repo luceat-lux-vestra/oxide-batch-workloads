@@ -49,7 +49,7 @@ def item(service: str, env_name: str) -> dict:
         "source_digest_ref": None,
     }
     if service == "postgres":
-        value["source_image"] = "postgres:18.6-bookworm"
+        value["source_image"] = manifest_mod.postgres_source_image()
         value["source_digest_ref"] = f"postgres@sha256:{'b' * 64}"
     return value
 
@@ -91,6 +91,22 @@ class OciDeploymentTests(unittest.TestCase):
             (root / "merchant.json").unlink()
             with self.assertRaises(manifest_mod.ManifestError):
                 manifest_mod.assemble(root, SHA)
+
+    def test_postgres_publication_checks_exact_current_source_but_historical_records_remain_readable(self) -> None:
+        live = item("postgres", manifest_mod.EXPECTED["postgres"])
+        current = manifest_mod.postgres_source_image()
+        manifest_mod.validate_item(live, SHA, current)
+        historical = dict(live, source_image="postgres:18.6-bookworm")
+        manifest_mod.validate_item(historical, SHA)
+        if historical["source_image"] != current:
+            with self.assertRaisesRegex(manifest_mod.ManifestError, "current publication input"):
+                manifest_mod.validate_item(historical, SHA, current)
+        for image in ("postgres:latest", "evil/postgres:19.0-bookworm", "postgres:19"):
+            with self.assertRaisesRegex(manifest_mod.ManifestError, "exact official release"):
+                manifest_mod.validate_item(dict(live, source_image=image), SHA)
+        for digest in ("evil/postgres@sha256:" + "b" * 64, "postgres@sha256:bad"):
+            with self.assertRaisesRegex(manifest_mod.ManifestError, "official source digest"):
+                manifest_mod.validate_item(dict(live, source_digest_ref=digest), SHA)
 
     def test_manifest_env_is_immutable_replay_safe(self) -> None:
         manifest = {
@@ -160,7 +176,7 @@ class OciDeploymentTests(unittest.TestCase):
         self.assertIn('docker push "$tag_ref"', script)
         self.assertIn('docker pull --platform linux/arm64 "$tag_ref"', script)
         self.assertIn("digest_ref", script)
-        self.assertIn("postgres:18.6-bookworm", script)
+        self.assertIn('source_image="$(python3 payment-reference/deploy/longrun/image-manifest.py postgres-source)"', script)
 
 
 if __name__ == "__main__":

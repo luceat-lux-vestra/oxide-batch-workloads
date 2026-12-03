@@ -164,7 +164,7 @@ The canonical OCI campaign path is separate:
   `main` push or explicit workflow dispatch;
 - seven ARM64 runtime images are published to GHCR:
   - Kill Bill database image;
-  - PostgreSQL 18.6 Bookworm mirror used by Gateway/Merchant databases;
+  - the exact reference PostgreSQL Bookworm mirror used by Gateway/Merchant databases;
   - payment-sandbox;
   - deterministic fault proxy;
   - Kill Bill + repository-owned plugin;
@@ -181,8 +181,10 @@ The canonical OCI campaign path is separate:
 
 The PostgreSQL runtime is mirrored into the same GHCR bundle so a mutable
 Docker Hub tag is never resolved by the constrained OCI host. The source
-`postgres:18.6-bookworm` digest observed by the publication runner is retained
-in the per-image manifest entry.
+release tag is derived from the reconciled reference selection and DB build
+input, and the source digest observed by the publication runner is retained in
+the per-image manifest entry. Historical records retain their original tag and
+digest; a new publication must match the current source authority.
 
 GHCR visibility is not part of the deployment artifact. If the packages are
 not public, authenticate Docker on the OCI host with a read-only registry

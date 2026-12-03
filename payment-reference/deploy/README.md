@@ -11,7 +11,28 @@ build declarations remain maintained by their native dependency updaters.
 
 - Kill Bill 0.24.22.
 - payment-sandbox v1.5.4.
-- PostgreSQL 18.6.
+- PostgreSQL: the exact coupled release recorded in `third-party.lock.json` and
+  declared by the native Compose and Kill Bill DB Dockerfile inputs.
+
+## PostgreSQL major upgrades and retained state
+
+All three database images must advance together. The local policy checks that
+Gateway and Merchant Compose images, the Kill Bill DB Dockerfile, publication
+source, and reference evidence agree. The published OCI manifest retains the
+actual source tag and digest; historical manifest records are not rewritten.
+The earlier PostgreSQL 18.6 host qualification remains historical; the new
+configuration requires its own runtime validation.
+
+Do not attach a new major server to an old data directory or delete existing
+named volumes. Preserve all three old DB volumes, the payment-sandbox state
+volume and the original image/configuration set. Stop payment writers and
+take independently verified consistent backups before migrating retained
+state. PostgreSQL upgrades require a supported major migration or restore
+into separate new clusters, plus validation of all provider/business state.
+A fresh qualification uses an unused Compose project name and new volumes,
+with the old stack stopped or isolated from its loopback ports. A clean
+smoke is not evidence of retained-state migration or host qualification.
+See [PostgreSQL upgrade documentation](https://www.postgresql.org/docs/current/upgrading.html).
 
 ## Qualified but deferred inputs
 
@@ -33,17 +54,17 @@ downloads are forbidden.
 ```text
 Reference Merchant
   |
-  +-- JDBC --> merchant-db / PostgreSQL 18.6
+  +-- JDBC --> merchant-db / PostgreSQL (current reference release)
   |
   v
 Gateway
   |
-  +-- JDBC --> gateway-db / PostgreSQL 18.6
+  +-- JDBC --> gateway-db / PostgreSQL (current reference release)
   |
   v
 Kill Bill 0.24.22
   |
-  +-- JDBC --> killbill-db / PostgreSQL 18.6
+  +-- JDBC --> killbill-db / PostgreSQL (current reference release)
   |              + Kill Bill 0.24.22 DDL
   |              + payment-sandbox plugin DDL
   |

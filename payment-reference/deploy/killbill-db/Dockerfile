@@ -1,4 +1,4 @@
-FROM postgres:18.6-bookworm
+FROM postgres:19.0-bookworm
 
 ARG KILLBILL_SOURCE_COMMIT=4f3fa45dbb044ed5d65cccebb0beadbc5d1b2899
 

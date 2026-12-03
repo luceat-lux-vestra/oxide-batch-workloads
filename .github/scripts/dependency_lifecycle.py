@@ -250,10 +250,11 @@ def validate_provider_inputs(root, tracked, entries, declaration_owner, read_yam
         return
     manifest = deploy + "longrun/image-manifest.py"
     docker = deploy + "payment-sandbox/Dockerfile"
+    db = deploy + "killbill-db/Dockerfile"
     compose = deploy + "compose.yaml"
     publish = deploy + "longrun/publish-image.sh"
     control = deploy + "payment-sandbox/campaign-control/main.go"
-    required = {oci, manifest, lock, docker, compose, publish, control,
+    required = {oci, manifest, lock, docker, db, compose, publish, control,
                 deploy + "longrun/deploy-oci.sh", ".github/workflows/payment-reference-images.yml"}
     if not required <= tracked:
         fail("missing provider input authority: " + str(sorted(required - tracked)))
@@ -269,7 +270,7 @@ def validate_provider_inputs(root, tracked, entries, declaration_owner, read_yam
             or owner.get("provenance") != {"ecosystem": "docker-compose",
                  "directory": "/" + deploy + "longrun", "manifest_authority": manifest}):
         fail("invalid OCI digest consumer ownership")
-    for path in (docker, compose):
+    for path in (docker, db, compose):
         if declaration_owner.get(path, (None, None, None))[2] != "DEPENDABOT":
             fail("provider source image lacks native ownership: " + path)
     owner = sandbox_owners[0]
@@ -289,6 +290,36 @@ def validate_provider_inputs(root, tracked, entries, declaration_owner, read_yam
         read_yaml(root / compose),
         (root / publish).read_text(encoding="utf-8"),
         owner["provenance"]["repository"], fail)
+    validate_postgres_inputs(
+        json.loads((root / lock).read_text(encoding="utf-8"))["components"]["postgres"],
+        (root / db).read_text(encoding="utf-8"),
+        read_yaml(root / compose),
+        (root / publish).read_text(encoding="utf-8"), fail)
+
+
+def validate_postgres_inputs(component, db, compose, publish, fail):
+    """Keep native Compose/Docker proposals coupled with reference evidence and publication."""
+    source = component.get("image", "")
+    if not isinstance(source, str) or not re.fullmatch(r"postgres:[0-9]+\.[0-9]+-bookworm", source):
+        fail("PostgreSQL reference evidence must name an exact official release")
+    froms = re.findall(r"^\s*FROM\s+(\S+)\s*$", db, re.M | re.I)
+    if froms != [source]:
+        fail("PostgreSQL DB image differs from reference evidence")
+    services = compose.get("services", {})
+    for name in ("gateway-db", "merchant-db"):
+        service = services.get(name, {})
+        if service.get("image") != source or set(service) & {"build", "extends", "provider"}:
+            fail("PostgreSQL Compose service differs from reference evidence: " + name)
+    service = services.get("killbill-db", {})
+    if (service.get("build") != {"context": "../..", "dockerfile": "payment-reference/deploy/killbill-db/Dockerfile"}
+            or set(service) & {"image", "extends", "provider"} or "include" in compose):
+        fail("PostgreSQL Kill Bill DB must use its canonical Dockerfile without overrides")
+    sections = re.findall(r"^  postgres\)\n(.*?)^    ;;$", publish, re.M | re.S)
+    expected = '    source_image="$(python3 payment-reference/deploy/longrun/image-manifest.py postgres-source)"'
+    if len(sections) != 1 or sections[0].splitlines().count(expected) != 1:
+        fail("PostgreSQL publication must use the reconciled source authority")
+    if len(re.findall(r"^\s*source_image=", publish, re.M)) != 1:
+        fail("PostgreSQL publication has an unexpected source override")
 
 
 def validate_oci_consumer(model, roles, fail):

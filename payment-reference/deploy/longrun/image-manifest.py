@@ -15,6 +15,9 @@ SCHEMA_VERSION = 1
 ITEM_SCHEMA = "oxide-batch-workloads.payment-reference-published-image"
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_REF = re.compile(r"^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$")
+POSTGRES_SOURCE_TAG = re.compile(r"^postgres:[0-9]+\.[0-9]+-bookworm$")
+POSTGRES_SOURCE_DIGEST = re.compile(r"^(?:(?:docker\.io|index\.docker\.io)/library/|library/)?postgres@sha256:[0-9a-f]{64}$")
+DEPLOY = Path(__file__).resolve().parent.parent
 
 EXPECTED = {
     "killbill-db": "PAYMENT_REFERENCE_IMAGE_KILLBILL_DB",
@@ -38,7 +41,20 @@ def read_json(path: Path) -> Any:
         raise ManifestError(f"unable to read JSON {path}: {exc}") from exc
 
 
-def validate_item(value: Any, source_sha: str) -> dict[str, Any]:
+def postgres_source_image() -> str:
+    """Current publication input, independently reconciled with the DB Dockerfile."""
+    try:
+        source = read_json(DEPLOY / "third-party.lock.json")["components"]["postgres"]["image"]
+        docker = (DEPLOY / "killbill-db/Dockerfile").read_text(encoding="utf-8")
+    except (KeyError, TypeError, OSError) as exc:
+        raise ManifestError(f"missing PostgreSQL source authority: {exc}") from exc
+    froms = re.findall(r"^\s*FROM\s+(\S+)\s*$", docker, re.M | re.I)
+    if not isinstance(source, str) or not POSTGRES_SOURCE_TAG.fullmatch(source) or froms != [source]:
+        raise ManifestError("PostgreSQL evidence and DB Dockerfile must agree on an exact official release tag")
+    return source
+
+
+def validate_item(value: Any, source_sha: str, expected_postgres_image: str | None = None) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ManifestError("published image item must be an object")
     required = {
@@ -73,11 +89,14 @@ def validate_item(value: Any, source_sha: str) -> dict[str, Any]:
     if not isinstance(tag_ref, str) or "@sha256:" in tag_ref or ":sha-" not in tag_ref:
         raise ManifestError(f"invalid publication tag for {service!r}: {tag_ref!r}")
     if service == "postgres":
-        if value["source_image"] != "postgres:18.6-bookworm":
-            raise ManifestError("postgres mirror source tag changed")
+        source = value["source_image"]
+        if not isinstance(source, str) or not POSTGRES_SOURCE_TAG.fullmatch(source):
+            raise ManifestError("postgres mirror must record an exact official release tag")
+        if expected_postgres_image is not None and source != expected_postgres_image:
+            raise ManifestError("postgres mirror source tag differs from the current publication input")
         source_digest = value["source_digest_ref"]
-        if not isinstance(source_digest, str) or "@sha256:" not in source_digest:
-            raise ManifestError("postgres mirror source digest is required")
+        if not isinstance(source_digest, str) or not POSTGRES_SOURCE_DIGEST.fullmatch(source_digest):
+            raise ManifestError("postgres mirror official source digest is required")
     else:
         if value["source_image"] is not None or value["source_digest_ref"] is not None:
             raise ManifestError(f"repository-owned image {service!r} has unexpected source image")
@@ -91,8 +110,9 @@ def assemble(input_dir: Path, source_sha: str) -> dict[str, Any]:
     if not files:
         raise ManifestError(f"no image JSON files found under {input_dir}")
     items: dict[str, dict[str, Any]] = {}
+    expected_postgres_image = postgres_source_image()
     for path in files:
-        item = validate_item(read_json(path), source_sha)
+        item = validate_item(read_json(path), source_sha, expected_postgres_image)
         service = item["service"]
         if service in items:
             raise ManifestError(f"duplicate image item for {service!r}")
@@ -174,6 +194,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Assemble and validate #318 immutable image manifests")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("postgres-source")
+
     build = sub.add_parser("assemble")
     build.add_argument("--input-dir", type=Path, required=True)
     build.add_argument("--source-sha", required=True)
@@ -193,7 +215,9 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     try:
-        if args.command == "assemble":
+        if args.command == "postgres-source":
+            print(postgres_source_image())
+        elif args.command == "assemble":
             value = assemble(args.input_dir, args.source_sha)
             write_json(args.out, value)
             print(args.out)
