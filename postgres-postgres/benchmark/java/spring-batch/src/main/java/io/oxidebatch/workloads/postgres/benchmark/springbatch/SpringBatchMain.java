@@ -289,12 +289,12 @@ public final class SpringBatchMain {
                 String priorDigest = execution.getJobParameters().getString("source_digest");
                 if (priorDigest == null) {
                     throw new IllegalStateException(
-                            "existing logical Spring execution lacks source_digest: instance_id=" + instance.getInstanceId());
+                            "existing logical Spring execution lacks source_digest: instance_id=" + instance.getId());
                 }
                 if (!priorDigest.equals(currentSourceDigest)) {
                     throw new IllegalStateException(
                             "source digest changed for existing logical Spring execution: instance_id="
-                                    + instance.getInstanceId()
+                                    + instance.getId()
                                     + " prior=" + priorDigest
                                     + " current=" + currentSourceDigest);
                 }
