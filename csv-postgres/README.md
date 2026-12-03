@@ -27,8 +27,13 @@ and not `oxide-batch-test`'s `TestJob` (an in-process test harness, dev-only).
 
 ## Quickstart
 
+Before changing the PostgreSQL image major or starting an existing Compose
+project, follow the [retained-state upgrade guidance](../README.md#postgresql-compose-upgrades-and-retained-state).
+The current runnable image is declared in `docker-compose.yml`; historical
+qualification results retain their original database version.
+
 ```sh
-# 1. PostgreSQL 18, locally
+# 1. Start the Compose-declared PostgreSQL image locally
 docker compose up -d   # or: docker-compose up -d
 
 # 2. Build
@@ -46,7 +51,7 @@ cargo run -- run --input customers.csv --import-name customers_import --chunk-si
 cargo run -- verify --input customers.csv
 ```
 
-> **PostgreSQL 18 image note**: the official `postgres:18` image changed its
+> **Historical PostgreSQL 18 image note**: the official `postgres:18` image changed its
 > expected data-directory layout — the compose volume mounts at
 > `/var/lib/postgresql` (not `.../data`); mounting at the old path fails the
 > container outright. See the comment in `docker-compose.yml`.

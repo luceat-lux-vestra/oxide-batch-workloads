@@ -348,6 +348,11 @@ never touches `oxide_batch` framework metadata.
 
 ## Local development
 
+Before changing the PostgreSQL image major or starting an existing Compose
+project, follow the [retained-state upgrade guidance](../README.md#postgresql-compose-upgrades-and-retained-state).
+The current runnable image is declared in `docker-compose.yml`; historical
+qualification results retain their original database version.
+
 ```bash
 docker compose up -d --wait
 cargo run -- migrate

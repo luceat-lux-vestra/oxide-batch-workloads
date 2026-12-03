@@ -13,6 +13,11 @@ a new canonical evidence set explicitly.
 
 ## Validation subject
 
+Before changing the PostgreSQL image major or starting an existing Compose
+project, follow the [retained-state upgrade guidance](../README.md#postgresql-compose-upgrades-and-retained-state).
+The current runnable image is declared in `docker-compose.yml`; historical
+qualification results retain their original database version.
+
 ```text
 oxide-batch = { version = "=0.7.0", features = ["postgres"] }
 rust-version = "1.95"

@@ -117,8 +117,13 @@ The original raw Actions ZIP is separately identified in the manifest by SHA-256
 
 ## Local reproduction
 
+Before changing the PostgreSQL image major or starting an existing Compose
+project, follow the [retained-state upgrade guidance](../README.md#postgresql-compose-upgrades-and-retained-state).
+The current runnable image is declared in `docker-compose.yml`; historical
+qualification results retain their original database version.
+
 ```bash
-# starts PostgreSQL 18 and runs PR1 + PR2 semantic gates plus a bounded PR3 measurement smoke
+# starts the Compose-declared PostgreSQL image and runs PR1 + PR2 semantic gates plus a bounded PR3 measurement smoke
 bash ci/validate ci
 ```
 
