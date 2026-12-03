@@ -7,6 +7,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from benchmark_versions import enforcer_version, release_version
+
 JAVA_ROOT = Path(__file__).resolve().parents[1]
 SPRING_POM = JAVA_ROOT / "spring-batch" / "pom.xml"
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
@@ -55,8 +57,13 @@ def validate_enforcer_execution(root: ET.Element) -> None:
 
     plugin = enforcers[0]
     require_child_shape(plugin, ("groupId", "artifactId", "version", "executions"), "enforcer plugin")
-    if text(plugin.find("m:version", NS), "enforcer plugin version") != "3.6.3":
-        raise ValidationError("spring-batch enforcer plugin must remain exactly 3.6.3")
+    try:
+        actual = release_version(text(plugin.find("m:version", NS), "enforcer plugin version"))
+        expected = enforcer_version()
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    if actual != expected:
+        raise ValidationError(f"spring-batch Enforcer version must match parent {expected}, got {actual}")
 
     executions = plugin.findall("m:executions/m:execution", NS)
     if len(executions) != 1:

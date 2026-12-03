@@ -7,6 +7,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from benchmark_versions import enforcer_version, release_version
+
 JBERET_POM = Path(__file__).resolve().parents[1] / "jberet" / "pom.xml"
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 EXPECTED_COORDINATES = [
@@ -56,8 +58,13 @@ def validate_jberet_enforcer(root: ET.Element) -> None:
         )
     if text(plugin.find("m:groupId", NS), "enforcer groupId") != "org.apache.maven.plugins":
         raise ValidationError("JBeret enforcer groupId must be org.apache.maven.plugins")
-    if text(plugin.find("m:version", NS), "enforcer version") != "3.6.3":
-        raise ValidationError("JBeret enforcer version must be exactly 3.6.3")
+    try:
+        actual = release_version(text(plugin.find("m:version", NS), "enforcer version"))
+        expected = enforcer_version()
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    if actual != expected:
+        raise ValidationError(f"JBeret Enforcer version must match parent {expected}, got {actual}")
 
     executions = plugin.findall("m:executions/m:execution", NS)
     if len(executions) != 1:

@@ -68,6 +68,9 @@ run_raw_jdbc_static_guards() {
   echo "raw-jdbc guard: Maven manifest and source boundary policy"
   python3 benchmark/java/ci/test-validate-poms.py
   python3 benchmark/java/ci/validate-poms.py
+  local pgjdbc_version spring_batch_version
+  pgjdbc_version="$(python3 benchmark/java/ci/benchmark_versions.py raw-jdbc org.postgresql postgresql)"
+  spring_batch_version="$(python3 benchmark/java/ci/benchmark_versions.py spring-batch org.springframework.batch spring-batch-core)"
 
   select_benchmark_java
 
@@ -82,8 +85,8 @@ run_raw_jdbc_static_guards() {
     -Dscope=runtime \
     -DoutputFile="$dependency_tree"
   cat "$dependency_tree"
-  if ! grep -qF 'org.postgresql:postgresql:jar:42.7.13' "$dependency_tree"; then
-    echo "::error::raw-jdbc resolved graph does not contain exact pgjdbc 42.7.13" >&2
+  if ! grep -qF "org.postgresql:postgresql:jar:$pgjdbc_version:" "$dependency_tree"; then
+    echo "::error::raw-jdbc resolved graph does not contain exact pgjdbc $pgjdbc_version" >&2
     rm -f "$dependency_tree"
     exit 1
   fi
@@ -101,18 +104,18 @@ run_raw_jdbc_static_guards() {
     -Dscope=runtime \
     -DoutputFile="$dependency_tree"
   cat "$dependency_tree"
-  if ! grep -qF 'org.springframework.batch:spring-batch-core:jar:6.0.5' "$dependency_tree"; then
-    echo "::error::spring-batch resolved graph does not contain exact Spring Batch core 6.0.5" >&2
+  if ! grep -qF "org.springframework.batch:spring-batch-core:jar:$spring_batch_version:" "$dependency_tree"; then
+    echo "::error::spring-batch resolved graph does not contain exact Spring Batch core $spring_batch_version" >&2
     rm -f "$dependency_tree"
     exit 1
   fi
-  if ! grep -qF 'org.springframework.batch:spring-batch-infrastructure:jar:6.0.5' "$dependency_tree"; then
-    echo "::error::spring-batch resolved graph does not contain exact Spring Batch infrastructure 6.0.5" >&2
+  if ! grep -qF "org.springframework.batch:spring-batch-infrastructure:jar:$spring_batch_version:" "$dependency_tree"; then
+    echo "::error::spring-batch resolved graph does not contain exact Spring Batch infrastructure $spring_batch_version" >&2
     rm -f "$dependency_tree"
     exit 1
   fi
-  if ! grep -qF 'org.postgresql:postgresql:jar:42.7.13' "$dependency_tree"; then
-    echo "::error::spring-batch resolved graph does not contain exact pgjdbc 42.7.13" >&2
+  if ! grep -qF "org.postgresql:postgresql:jar:$pgjdbc_version:" "$dependency_tree"; then
+    echo "::error::spring-batch resolved graph does not contain exact pgjdbc $pgjdbc_version" >&2
     rm -f "$dependency_tree"
     exit 1
   fi

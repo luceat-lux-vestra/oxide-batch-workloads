@@ -23,6 +23,14 @@ class JBeretEnforcerPolicyTests(unittest.TestCase):
     def test_current_policy_passes(self) -> None:
         validator.validate_jberet_enforcer(root())
 
+    def test_mismatched_parent_version_fails(self) -> None:
+        mutated = root()
+        plugins = mutated.findall("m:build/m:plugins/m:plugin", validator.NS)
+        enforcer = next(p for p in plugins if p.findtext("m:artifactId", namespaces=validator.NS) == "maven-enforcer-plugin")
+        enforcer.find("m:version", validator.NS).text = "0.0.1"
+        with self.assertRaisesRegex(validator.ValidationError, "must match parent"):
+            validator.validate_jberet_enforcer(mutated)
+
     def test_extra_exclusion_fails(self) -> None:
         mutated = ORIGINAL.replace(
             "</excludes>", "<exclude>example:shadow</exclude></excludes>", 1

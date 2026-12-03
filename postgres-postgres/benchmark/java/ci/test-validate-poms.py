@@ -113,9 +113,13 @@ class CommonPomTests(unittest.TestCase):
             )
 
 
+def reviewed_jberet_dependencies() -> list[tuple[str, str, str]]:
+    return validator.EXPECTED_JBERET_DEPENDENCIES + [("org.postgresql", "postgresql", "42.7.99")]
+
+
 class JBeretDependencyTests(unittest.TestCase):
     def reviewed(self, values: list[tuple[str, str, str]] | None = None) -> ET.Element:
-        values = validator.EXPECTED_JBERET_DEPENDENCIES if values is None else values
+        values = reviewed_jberet_dependencies() if values is None else values
         return pom(
             local_parent()
             + '<artifactId>jberet</artifactId><packaging>jar</packaging><dependencies>'
@@ -132,19 +136,19 @@ class JBeretDependencyTests(unittest.TestCase):
 
     def test_rejects_missing_wildfly_security_manager(self) -> None:
         self.assert_surface_rejected([
-            dep for dep in validator.EXPECTED_JBERET_DEPENDENCIES
+            dep for dep in reviewed_jberet_dependencies()
             if dep[1] != 'wildfly-elytron-security-manager'
         ])
 
     def test_rejects_missing_weld_se(self) -> None:
         self.assert_surface_rejected([
-            dep for dep in validator.EXPECTED_JBERET_DEPENDENCIES if dep[1] != 'weld-se-core'
+            dep for dep in reviewed_jberet_dependencies() if dep[1] != 'weld-se-core'
         ])
 
     def test_rejects_wrong_runtime_version(self) -> None:
         self.assert_surface_rejected([
             (group, artifact, '5.1.6.Final' if artifact == 'weld-se-core' else version)
-            for group, artifact, version in validator.EXPECTED_JBERET_DEPENDENCIES
+            for group, artifact, version in reviewed_jberet_dependencies()
         ])
 
     def test_rejects_dependency_scope_override(self) -> None:
@@ -156,6 +160,31 @@ class JBeretDependencyTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(validator.ValidationError, 'unsupported controls'):
             validator.validate_jberet(root)
+
+
+class SharedVersionTests(unittest.TestCase):
+    def roots(self, driver: str = "42.7.99", enforcer: str = "3.99.0") -> dict[str, ET.Element]:
+        dep = lambda version: "<dependencies>" + dependencies([("org.postgresql", "postgresql", version)]) + "</dependencies>"
+        plugin = lambda version: ("<build><plugins><plugin><groupId>org.apache.maven.plugins</groupId>"
+                                  "<artifactId>maven-enforcer-plugin</artifactId>"
+                                  f"<version>{version}</version></plugin></plugins></build>")
+        return {"parent": pom(plugin("3.99.0")), "raw": pom(dep("42.7.99")),
+                "spring": pom(dep(driver) + plugin(enforcer)), "jberet": pom(dep("42.7.99") + plugin("3.99.0"))}
+
+    def test_new_matching_release_versions_pass(self) -> None:
+        validator.validate_shared_versions(self.roots())
+
+    def test_driver_mismatch_fails(self) -> None:
+        with self.assertRaisesRegex(validator.ValidationError, "pgjdbc versions must agree"):
+            validator.validate_shared_versions(self.roots(driver="42.7.98"))
+
+    def test_enforcer_mismatch_fails(self) -> None:
+        with self.assertRaisesRegex(validator.ValidationError, "Enforcer versions must agree"):
+            validator.validate_shared_versions(self.roots(enforcer="3.98.0"))
+
+    def test_dynamic_version_fails(self) -> None:
+        with self.assertRaisesRegex(validator.ValidationError, "exact literal release version"):
+            validator.validate_shared_versions(self.roots(driver="LATEST"))
 
 
 class JBeretSourceTests(unittest.TestCase):

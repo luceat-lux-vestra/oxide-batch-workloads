@@ -9,7 +9,7 @@ Rust verifier. It is not a new OxideBatch workload.
 The reactor contains three deliberately separate candidates:
 
 - `raw-jdbc/`: the raw Java/JDBC attribution control;
-- `spring-batch/`: the Spring Batch 6.0.5 primary JVM framework candidate;
+- `spring-batch/`: the Spring Batch primary JVM framework candidate;
 - `jberet/`: the JBeret 3.2.0.Final secondary framework candidate under semantic qualification.
 
 The raw module must remain free of Spring, JBeret, and OxideBatch dependencies.
@@ -22,8 +22,12 @@ candidate is a performance claim by itself.
 - Java: newest upstream LTS at execution. Protected CI checks both java and javac
   against the official resolved major; Maven Enforcer uses that exact major range.
   Concrete Java/Maven versions are logged. Historical results retain their original Java 25 provenance.
-- PostgreSQL JDBC: exact `org.postgresql:postgresql:42.7.13`.
-- Spring Batch: exact stable `org.springframework.batch:spring-batch-core:6.0.5`.
+- PostgreSQL JDBC: exact release versions declared in each module POM; the
+  reactor validator requires the same release across raw JDBC, Spring and JBeret.
+- Spring Batch: exact stable `org.springframework.batch:spring-batch-core` release
+  declared in `spring-batch/pom.xml`. Runtime verification reads the packaged
+  module POM and compares it with the actual library. Historical observations
+  remain tied to their recorded dependency tree and original versions.
 - JBeret: exact stable `org.jberet:jberet-se:3.2.0.Final`, with Jakarta Batch
   2.1.1 and the Java-SE provided runtime prerequisites pinned explicitly from
   the JBeret 3.2.0.Final release parent.

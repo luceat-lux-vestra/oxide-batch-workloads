@@ -29,6 +29,13 @@ if PAIRED_SPEC is None or PAIRED_SPEC.loader is None:
 base = importlib.util.module_from_spec(PAIRED_SPEC)
 PAIRED_SPEC.loader.exec_module(base)
 
+VERSIONS_PATH = Path(__file__).with_name("java") / "ci" / "benchmark_versions.py"
+VERSIONS_SPEC = importlib.util.spec_from_file_location("benchmark_versions", VERSIONS_PATH)
+if VERSIONS_SPEC is None or VERSIONS_SPEC.loader is None:
+    raise RuntimeError(f"cannot load benchmark version authority from {VERSIONS_PATH}")
+versions = importlib.util.module_from_spec(VERSIONS_SPEC)
+VERSIONS_SPEC.loader.exec_module(versions)
+
 CANDIDATES = ("raw_rust", "oxide", "raw_java", "spring")
 READER_MODES = ("cursor", "paging")
 PAIRINGS = (
@@ -555,7 +562,7 @@ def recovery_round(mode: str, *, template: str, args: argparse.Namespace, env: d
 
 
 def dependency_line(path: Path, needle: str) -> str:
-    matches = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if needle in line]
+    matches = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if needle + ":" in line]
     if len(matches) != 1:
         raise RuntimeError(f"expected one dependency-tree line for {needle}, found {len(matches)}")
     return matches[0]
@@ -579,10 +586,14 @@ def provenance(args: argparse.Namespace) -> dict[str, Any]:
         "ambient_jvm_options": {name: os.getenv(name) for name in
                                 ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS")},
         "java_subjects": {
-            "raw_pgjdbc": dependency_line(args.raw_java_dependency_tree, "org.postgresql:postgresql:jar:42.7.13"),
-            "spring_core": dependency_line(args.spring_dependency_tree, "org.springframework.batch:spring-batch-core:jar:6.0.5"),
-            "spring_infrastructure": dependency_line(args.spring_dependency_tree, "org.springframework.batch:spring-batch-infrastructure:jar:6.0.5"),
-            "spring_pgjdbc": dependency_line(args.spring_dependency_tree, "org.postgresql:postgresql:jar:42.7.13"),
+            "raw_pgjdbc": dependency_line(args.raw_java_dependency_tree, "org.postgresql:postgresql:jar:" +
+                                         versions.dependency_version("raw-jdbc", "org.postgresql", "postgresql")),
+            "spring_core": dependency_line(args.spring_dependency_tree, "org.springframework.batch:spring-batch-core:jar:" +
+                                          versions.dependency_version("spring-batch", "org.springframework.batch", "spring-batch-core")),
+            "spring_infrastructure": dependency_line(args.spring_dependency_tree, "org.springframework.batch:spring-batch-infrastructure:jar:" +
+                                                    versions.dependency_version("spring-batch", "org.springframework.batch", "spring-batch-core")),
+            "spring_pgjdbc": dependency_line(args.spring_dependency_tree, "org.postgresql:postgresql:jar:" +
+                                            versions.dependency_version("spring-batch", "org.postgresql", "postgresql")),
         },
         "java_artifacts": {
             "raw_java_jar": {"path": str(args.raw_java_jar), "sha256": base.sha256_file(args.raw_java_jar)},

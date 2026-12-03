@@ -59,7 +59,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Spring Batch 6.0.5 semantic-parity candidate for campaign #79.
+ * Spring Batch semantic-parity candidate for campaign #79.
  *
  * <p>The candidate uses Spring Batch public APIs and a real JDBC JobRepository. The source digest is
  * computed while an explicit PostgreSQL SHARE lock is held; that lock remains held for the whole
@@ -67,7 +67,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * transaction manager as Spring Batch metadata, so the writer never owns a private commit boundary.
  */
 public final class SpringBatchMain {
-    private static final String SPRING_BATCH_VERSION = "6.0.5";
     private static final String JOB_NAME = "spring-postgres-postgres";
     private static final String STEP_NAME = "spring-postgres-postgres-step";
     private static final String CURSOR_DEFINITION_REVISION = "spring-batch-postgres-postgres-cursor-v1";
@@ -110,11 +109,37 @@ public final class SpringBatchMain {
         }
     }
 
-    private static void verifySpringBatchVersion() {
+    private static void verifySpringBatchVersion() throws Exception {
+        // Maven embeds this module's source POM in its own JAR. Compare that
+        // independent build input to the runtime library, never the library to itself.
+        String expected;
+        try (var input = SpringBatchMain.class.getResourceAsStream(
+                "/META-INF/maven/io.oxidebatch.validation/spring-batch/pom.xml")) {
+            if (input == null) {
+                throw new IllegalStateException("missing packaged Spring Batch candidate POM");
+            }
+            var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            var document = factory.newDocumentBuilder().parse(input);
+            var xpath = javax.xml.xpath.XPathFactory.newInstance().newXPath();
+            var versions = (org.w3c.dom.NodeList) xpath.evaluate(
+                    "/project/dependencies/dependency[groupId='org.springframework.batch'"
+                            + " and artifactId='spring-batch-core']/version",
+                    document, javax.xml.xpath.XPathConstants.NODESET);
+            if (versions.getLength() != 1) {
+                throw new IllegalStateException("expected exactly one packaged Spring Batch version");
+            }
+            expected = versions.item(0).getTextContent().trim();
+        }
+        if (!expected.matches("[0-9]+(?:\\.[0-9A-Za-z_-]+)+")
+                || expected.toUpperCase(java.util.Locale.ROOT).matches(".*(SNAPSHOT|LATEST|RELEASE).*")) {
+            throw new IllegalStateException("invalid packaged Spring Batch release version: " + expected);
+        }
         String actual = SpringBatchVersion.getVersion();
-        if (!SPRING_BATCH_VERSION.equals(actual)) {
-            throw new IllegalStateException(
-                    "expected Spring Batch " + SPRING_BATCH_VERSION + ", got " + actual);
+        if (!expected.equals(actual)) {
+            throw new IllegalStateException("expected Spring Batch " + expected + ", got " + actual);
         }
     }
 
@@ -264,12 +289,12 @@ public final class SpringBatchMain {
                 String priorDigest = execution.getJobParameters().getString("source_digest");
                 if (priorDigest == null) {
                     throw new IllegalStateException(
-                            "existing logical Spring execution lacks source_digest: instance_id=" + instance.getInstanceId());
+                            "existing logical Spring execution lacks source_digest: instance_id=" + instance.getId());
                 }
                 if (!priorDigest.equals(currentSourceDigest)) {
                     throw new IllegalStateException(
                             "source digest changed for existing logical Spring execution: instance_id="
-                                    + instance.getInstanceId()
+                                    + instance.getId()
                                     + " prior=" + priorDigest
                                     + " current=" + currentSourceDigest);
                 }
