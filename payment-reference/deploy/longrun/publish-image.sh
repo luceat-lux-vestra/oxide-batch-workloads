@@ -52,7 +52,7 @@ case "$service" in
   postgres)
     image_name="oxide-payment-postgres"
     env_name="PAYMENT_REFERENCE_IMAGE_POSTGRES"
-    source_image="postgres:18.6-bookworm"
+    source_image="$(python3 payment-reference/deploy/longrun/image-manifest.py postgres-source)"
     ;;
   payment-sandbox)
     image_name="oxide-payment-sandbox"

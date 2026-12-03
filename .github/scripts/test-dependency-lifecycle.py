@@ -249,6 +249,34 @@ class LifecycleTests(unittest.TestCase):
             validate(script=publish.replace('if [ "$service" = "killbill" ]; then',
                                             'if [ "$service" = "payment-sandbox" ]; then'))
 
+    def test_postgres_reference_inputs_follow_native_versions_and_reject_drift(self):
+        import copy
+        deploy = ROOT / "payment-reference/deploy"
+        component = json.loads((deploy / "third-party.lock.json").read_text())["components"]["postgres"]
+        db = (deploy / "killbill-db/Dockerfile").read_text()
+        compose = security.load_structured_yaml(deploy / "compose.yaml")
+        publish = (deploy / "longrun/publish-image.sh").read_text()
+        def validate(c=component, d=db, m=compose, p=publish):
+            lifecycle.validate_postgres_inputs(c, d, m, p, security.fail)
+        validate()
+        source = component["image"]
+        changed = copy.deepcopy(compose)
+        for name in ("gateway-db", "merchant-db"):
+            changed["services"][name]["image"] = "postgres:99.1-bookworm"
+        validate(dict(component, image="postgres:99.1-bookworm"), db.replace(source, "postgres:99.1-bookworm"), changed)
+        for c, d, m, p in (
+            (dict(component, image="postgres:latest"), db, compose, publish),
+            (component, db.replace(source, "postgres:99.1-bookworm"), compose, publish),
+            (component, db, changed, publish),
+            (component, db, compose, publish.replace('source_image="$(python3 payment-reference/deploy/longrun/image-manifest.py postgres-source)"', 'source_image="postgres:latest"')),
+        ):
+            with self.assertRaisesRegex(security.WorkflowSecurityError, "PostgreSQL"):
+                validate(c, d, m, p)
+        overridden = copy.deepcopy(compose)
+        overridden["services"]["killbill-db"]["build"]["args"] = {"POSTGRES_IMAGE": "postgres:latest"}
+        with self.assertRaisesRegex(security.WorkflowSecurityError, "PostgreSQL"):
+            validate(m=overridden)
+
     def test_killbill_gc_option_migration(self):
         import os
         hook = ROOT / "payment-reference/deploy/killbill/prepare-jvm.sh"
