@@ -91,7 +91,10 @@ def validate_spring_content(content: str) -> None:
         if f"{verb} SPRING_BATCH." in normalized:
             raise ValidationError("Spring candidate must not directly mutate Spring Batch metadata")
     require(content, {
-        'SPRING_BATCH_VERSION = "6.0.5"': "exact Spring Batch runtime assertion",
+        "verifySpringBatchVersion();": "Spring Batch runtime assertion call",
+        '"/META-INF/maven/io.oxidebatch.validation/spring-batch/pom.xml"': "packaged manifest identity",
+        "String actual = SpringBatchVersion.getVersion();": "actual Spring Batch runtime identity",
+        "if (!expected.equals(actual))": "exact Spring Batch runtime assertion",
         "LOCK TABLE app_source.source_customer IN SHARE MODE": "source stability lock",
         "new JdbcJobRepositoryFactoryBean()": "real JDBC JobRepository",
         'factory.setTablePrefix("spring_batch.BATCH_")': "Spring metadata ownership",

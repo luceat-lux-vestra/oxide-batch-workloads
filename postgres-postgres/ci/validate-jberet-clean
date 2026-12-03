@@ -62,6 +62,7 @@ assert_scalar() {
   fi
 }
 
+pgjdbc_version="$(python3 benchmark/java/ci/benchmark_versions.py jberet org.postgresql postgresql)"
 echo "JBeret guard: exact Java-SE runtime dependency graph and framework isolation"
 dependency_tree="$(mktemp)"
 mvn -B -ntp -f benchmark/java/jberet/pom.xml \
@@ -83,7 +84,7 @@ for required in \
   'org.jboss.weld.se:weld-se-core:jar:5.1.7.Final' \
   'org.wildfly.security:wildfly-elytron-security-manager:jar:2.9.4.Final' \
   'org.wildfly.security:wildfly-elytron-security-manager-action:jar:2.9.4.Final' \
-  'org.postgresql:postgresql:jar:42.7.13'; do
+  "org.postgresql:postgresql:jar:$pgjdbc_version:"; do
   if ! grep -qF "$required" "$dependency_tree"; then
     echo "::error::JBeret resolved graph is missing exact required coordinate: $required" >&2
     rm -f "$dependency_tree"

@@ -17,6 +17,7 @@ SPEC.loader.exec_module(validator)
 def reviewed_pom(
     *,
     phase: str = "validate",
+    enforcer: str | None = None,
     goal: str = "enforce",
     properties: str = "",
     plugin_configuration: str = "",
@@ -28,7 +29,7 @@ def reviewed_pom(
         f"{properties}"
         "<build><plugins><plugin>"
         "<groupId>org.apache.maven.plugins</groupId>"
-        "<artifactId>maven-enforcer-plugin</artifactId><version>3.6.3</version>"
+        f"<artifactId>maven-enforcer-plugin</artifactId><version>{enforcer or validator.enforcer_version()}</version>"
         f"{plugin_configuration}"
         "<executions><execution"
         f"{execution_attribute}>"
@@ -50,6 +51,14 @@ def reviewed_pom(
 class EnforcerExecutionTests(unittest.TestCase):
     def test_accepts_exact_active_execution(self) -> None:
         validator.validate_enforcer_execution(reviewed_pom())
+
+    def test_rejects_mismatched_parent_version(self) -> None:
+        with self.assertRaisesRegex(validator.ValidationError, "must match parent"):
+            validator.validate_enforcer_execution(reviewed_pom(enforcer="0.0.1"))
+
+    def test_rejects_dynamic_version(self) -> None:
+        with self.assertRaisesRegex(validator.ValidationError, "exact literal release version"):
+            validator.validate_enforcer_execution(reviewed_pom(enforcer="LATEST"))
 
     def test_rejects_disabled_phase(self) -> None:
         with self.assertRaisesRegex(validator.ValidationError, "validate phase"):

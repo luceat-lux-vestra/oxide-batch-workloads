@@ -8,6 +8,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from benchmark_versions import version as manifest_version
+
 JAVA_ROOT = Path(__file__).resolve().parents[1]
 WORKLOAD_ROOT = JAVA_ROOT.parent.parent
 RAW_ROOT = JAVA_ROOT / "raw-jdbc"
@@ -50,7 +52,6 @@ EXPECTED_JBERET_DEPENDENCIES = [
     ("org.jboss.weld.se", "weld-se-core", "5.1.7.Final"),
     ("org.wildfly.security", "wildfly-elytron-security-manager", "2.9.4.Final"),
     ("org.wildfly.security", "wildfly-elytron-security-manager-action", "2.9.4.Final"),
-    ("org.postgresql", "postgresql", "42.7.13"),
 ]
 
 
@@ -176,8 +177,8 @@ def validate_local_module(root: ET.Element, label: str, artifact: str) -> None:
 def direct_dependencies(root: ET.Element, label: str) -> list[tuple[str, str, str]]:
     result: list[tuple[str, str, str]] = []
     for dependency in root.findall("m:dependencies/m:dependency", NS):
-        children = {child.tag.rsplit("}", 1)[-1] for child in dependency}
-        if children != {"groupId", "artifactId", "version"}:
+        children = [child.tag.rsplit("}", 1)[-1] for child in dependency]
+        if sorted(children) != ["artifactId", "groupId", "version"]:
             raise ValidationError(f"{label} dependency contains unsupported controls: {sorted(children)!r}")
         result.append(
             (
@@ -186,13 +187,15 @@ def direct_dependencies(root: ET.Element, label: str) -> list[tuple[str, str, st
                 text(dependency.find("m:version", NS), "dependency version"),
             )
         )
+    for group, artifact, version in result:
+        exact_version(version, f"dependency {group}:{artifact}")
     return result
 
 
 def validate_raw(root: ET.Element) -> None:
     validate_local_module(root, "raw-jdbc", "raw-jdbc")
-    expected = [("org.postgresql", "postgresql", "42.7.13")]
-    actual = direct_dependencies(root, "raw-jdbc")
+    expected = [("org.postgresql", "postgresql")]
+    actual = [entry[:2] for entry in direct_dependencies(root, "raw-jdbc")]
     if actual != expected:
         raise ValidationError(f"raw-jdbc direct dependency surface must be exactly {expected!r}, got {actual!r}")
 
@@ -200,10 +203,10 @@ def validate_raw(root: ET.Element) -> None:
 def validate_spring(root: ET.Element) -> None:
     validate_local_module(root, "spring-batch", "spring-batch")
     expected = [
-        ("org.springframework.batch", "spring-batch-core", "6.0.5"),
-        ("org.postgresql", "postgresql", "42.7.13"),
+        ("org.springframework.batch", "spring-batch-core"),
+        ("org.postgresql", "postgresql"),
     ]
-    actual = direct_dependencies(root, "spring-batch")
+    actual = [entry[:2] for entry in direct_dependencies(root, "spring-batch")]
     if actual != expected:
         raise ValidationError(f"spring-batch direct dependency surface must be exactly {expected!r}, got {actual!r}")
 
@@ -252,10 +255,26 @@ def validate_spring(root: ET.Element) -> None:
 def validate_jberet(root: ET.Element) -> None:
     validate_local_module(root, "jberet", "jberet")
     actual = direct_dependencies(root, "jberet")
-    if actual != EXPECTED_JBERET_DEPENDENCIES:
+    if (actual[:-1] != EXPECTED_JBERET_DEPENDENCIES
+            or not actual or actual[-1][:2] != ("org.postgresql", "postgresql")):
         raise ValidationError(
-            f"JBeret direct dependency surface must be exactly {EXPECTED_JBERET_DEPENDENCIES!r}, got {actual!r}"
+            f"JBeret direct dependency surface must preserve the reviewed Java-SE prerequisites "
+            f"and one pgjdbc release, got {actual!r}"
         )
+
+
+def validate_shared_versions(roots: dict[str, ET.Element]) -> None:
+    try:
+        drivers = {manifest_version(roots[name], "dependency", "org.postgresql", "postgresql")
+                   for name in ("raw", "spring", "jberet")}
+        enforcers = {manifest_version(roots[name], "plugin", "org.apache.maven.plugins", "maven-enforcer-plugin")
+                     for name in ("parent", "spring", "jberet")}
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    if len(drivers) != 1:
+        raise ValidationError(f"benchmark pgjdbc versions must agree across all Java modules: {sorted(drivers)!r}")
+    if len(enforcers) != 1:
+        raise ValidationError(f"parent and child Enforcer versions must agree: {sorted(enforcers)!r}")
 
 
 def validate_jberet_source() -> None:
@@ -373,6 +392,7 @@ def main() -> None:
         validate_raw(roots["raw"])
         validate_spring(roots["spring"])
         validate_jberet(roots["jberet"])
+        validate_shared_versions(roots)
         validate_jberet_source()
         validate_jberet_resources()
     except ValidationError as exc:

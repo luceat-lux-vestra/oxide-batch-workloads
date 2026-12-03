@@ -210,12 +210,19 @@ class EstablishedPomBoundaryTests(unittest.TestCase):
     def test_accepts_exact_spring_dependency_surface(self) -> None:
         poms.validate_spring(reviewed_spring())
 
-    def test_rejects_wrong_spring_batch_version(self) -> None:
+    def test_accepts_new_spring_batch_release(self) -> None:
         deps = (
-            dependency('org.springframework.batch', 'spring-batch-core', '6.0.4')
-            + dependency('org.postgresql', 'postgresql', '42.7.13')
+            dependency('org.springframework.batch', 'spring-batch-core', '6.99.0')
+            + dependency('org.postgresql', 'postgresql', '42.7.99')
         )
-        with self.assertRaisesRegex(poms.ValidationError, 'direct dependency surface'):
+        poms.validate_spring(reviewed_spring(deps))
+
+    def test_rejects_dynamic_spring_batch_version(self) -> None:
+        deps = (
+            dependency('org.springframework.batch', 'spring-batch-core', 'LATEST')
+            + dependency('org.postgresql', 'postgresql', '42.7.99')
+        )
+        with self.assertRaisesRegex(poms.ValidationError, 'exact literal release version'):
             poms.validate_spring(reviewed_spring(deps))
 
     def test_rejects_extra_spring_dependency(self) -> None:
