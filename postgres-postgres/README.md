@@ -366,7 +366,11 @@ cargo run -- verify --import-name demo_paging
 `ci/validate ci` is the workload's authoritative integration contract for
 formatting, clippy, build, production-path guards, canonical retained-evidence
 checks, real PostgreSQL tests, and golden-path smoke execution. Repository
-GitHub Actions remains the authoritative merge gate.
+GitHub Actions remains the authoritative merge gate. Routine CI and MSRV use
+the system/default allocator. Optional allocator feature, runtime, mutual-exclusion
+and native telemetry qualification is maintained in the existing manual allocator
+smoke workflow; see [PROFILE_HARNESS.md](benchmark/PROFILE_HARNESS.md) for the
+exact-candidate review obligation (#419).
 
 ## Track F — external process interoperability (campaign #98)
 
