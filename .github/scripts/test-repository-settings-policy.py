@@ -92,12 +92,9 @@ class RepositorySettingsPolicyTests(unittest.TestCase):
             <= automated_repository_ids
         )
 
-    def test_required_contexts_match_the_declared_merge_gate_set(self) -> None:
-        control = next(c for c in self.policy["controls"] if c["id"] == "ruleset.required_status_contexts")
-        self.assertCountEqual(
-            control["expected"],
-            ["Merge Gate"],
-        )
+    def test_required_checks_bind_the_declared_merge_gate_producer(self) -> None:
+        control = next(c for c in self.policy["controls"] if c["id"] == "ruleset.required_status_checks")
+        self.assertEqual(control["expected"], [{"context": "Merge Gate", "integration_id": 15368}])
 
     def test_zero_approval_policy_does_not_claim_extra_approval_as_effective(self) -> None:
         approvals = next(c for c in self.policy["controls"] if c["id"] == "ruleset.required_approving_review_count")
@@ -143,27 +140,45 @@ class RepositorySettingsPolicyTests(unittest.TestCase):
         self.assertIn("#147", retired_policy.get("rationale", ""))
         self.assertIn("must be absent", retired_policy.get("rationale", ""))
 
-    def test_codeql_expected_state_is_backed_by_live_evidence(self) -> None:
-        control = next(c for c in self.policy["controls"] if c["id"] == "security.code_scanning")
-        self.assertTrue(control["expected"])
-        rationale = control.get("rationale", "")
-        self.assertIn("code-scanning/default-setup", rationale)
-        self.assertIn("configured", rationale)
+    def test_exact_native_identity_scope_and_producer_contract(self) -> None:
+        controls = {c["id"]: c for c in self.policy["controls"]}
+        expected = {
+            "repository.full_name": "luceat-lux-vestra/oxide-batch-workloads",
+            "ruleset.id": self.policy["ruleset_id"],
+            "ruleset.name": "Protect main",
+            "ruleset.source": self.policy["repository"],
+            "ruleset.source_type": "Repository",
+            "ruleset.target": "branch",
+            "ruleset.ref_include": ["~DEFAULT_BRANCH"],
+            "ruleset.ref_exclude": [],
+            "ruleset.rule_types": ["deletion", "non_fast_forward", "pull_request", "required_linear_history", "required_status_checks"],
+            "ruleset.required_reviewers": [],
+            "ruleset.dismiss_stale_reviews_on_push": True,
+            "ruleset.require_code_owner_review": False,
+            "ruleset.require_last_push_approval": False,
+            "ruleset.strict_required_status_checks": False,
+            "ruleset.do_not_enforce_on_create": False,
+            "ruleset.bypass_actors": [],
+        }
+        for key, value in expected.items():
+            with self.subTest(control=key):
+                self.assertIs(type(controls[key]["expected"]), type(value))
+                self.assertEqual(controls[key]["expected"], value)
 
-    def test_codeql_language_coverage_tracks_current_repository_surfaces(self) -> None:
-        control = next(
-            c for c in self.policy["controls"]
-            if c["id"] == "security.code_scanning_languages"
-        )
-        self.assertEqual(control["readback"], "manual-readback")
-        self.assertEqual(control["classification"], "conditional")
-        self.assertCountEqual(control["expected"], ["actions", "python", "java-kotlin", "rust"])
-        rationale = control.get("rationale", "")
-        self.assertIn("Desired live default-setup coverage", rationale)
-        self.assertIn("5/5 Java files", rationale)
-        self.assertIn("Hardening Reassessment #104/#123 later closed the Rust residual", rationale)
-        self.assertIn("Analyze (rust)", rationale)
-        self.assertIn("manual-readback control", rationale)
+    def test_codeql_desired_state_is_manual_not_claimed_live(self) -> None:
+        controls = {c["id"]: c for c in self.policy["controls"]}
+        default = controls["security.codeql_default_setup"]
+        self.assertEqual(default["expected"], "not-configured")
+        self.assertEqual(default["readback"], "manual-readback")
+        self.assertIn("unverified", default["rationale"])
+        languages = controls["security.code_scanning_languages"]
+        self.assertEqual(languages["readback"], "manual-readback")
+        self.assertCountEqual(languages["expected"], ["actions", "python", "java-kotlin", "rust"])
+        self.assertIn("advanced", languages["rationale"])
+        workflow = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+        self.assertIn("language: [actions, python, rust, java-kotlin]", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("schedule:", workflow)
 
     def test_pvr_expected_state_is_not_contradicted_by_security_md(self) -> None:
         control = next(c for c in self.policy["controls"] if c["id"] == "security.private_vulnerability_reporting")

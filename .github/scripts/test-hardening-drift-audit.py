@@ -58,6 +58,7 @@ class FakeReadClient:
 
 def canonical_repository():
     return {
+        "full_name": "luceat-lux-vestra/oxide-batch-workloads",
         "visibility": "public",
         "default_branch": "main",
         "allow_squash_merge": True,
@@ -73,6 +74,11 @@ def canonical_repository():
 
 def canonical_ruleset():
     return {
+        "id": 21944159,
+        "name": "Protect main",
+        "source": "luceat-lux-vestra/oxide-batch-workloads",
+        "source_type": "Repository",
+        "target": "branch",
         "enforcement": "active",
         "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
         "bypass_actors": [],
@@ -84,6 +90,10 @@ def canonical_ruleset():
                 "type": "pull_request",
                 "parameters": {
                     "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": True,
+                    "required_reviewers": [],
+                    "require_code_owner_review": False,
+                    "require_last_push_approval": False,
                     "required_review_thread_resolution": True,
                     "require_extra_approval_for_unattributed_changes": False,
                     "allowed_merge_methods": ["squash"],
@@ -93,11 +103,9 @@ def canonical_ruleset():
                 "type": "required_status_checks",
                 "parameters": {
                     "strict_required_status_checks_policy": False,
+                    "do_not_enforce_on_create": False,
                     "required_status_checks": [
-                        {"context": "dependency-review"},
-                        {"context": "supply-chain"},
-                        {"context": "workloads-ci"},
-                        {"context": "workloads-msrv"},
+                        {"context": "Merge Gate", "integration_id": 15368},
                     ],
                 },
             },
@@ -114,7 +122,7 @@ class AuditClassifierTests(unittest.TestCase):
     def test_representative_negative_controls_reach_audit_level_policy_drift(self):
         controls = [
             "workload-registry",
-            "ruleset.required_status_contexts",
+            "ruleset.required_status_checks",
             "workflow-security",
             "oxidebatch-provenance",
             "supply-chain",
@@ -188,11 +196,81 @@ class AuditClassifierTests(unittest.TestCase):
             "infrastructure-failure",
         )
 
+    def test_healthy_live_policy_has_no_findings(self):
+        audit = RUNNER.run_audit(self.live_client(), self.canonical_run_fixture())
+        self.assertEqual(audit["classification"], "clean", audit)
+        self.assertEqual(audit["policy_findings"], [])
+        self.assertTrue(audit["manual_readback"])
+
+    def live_client(self, ruleset=None, repository=None):
+        return FakeReadClient(
+            canonical_repository() if repository is None else repository,
+            canonical_ruleset() if ruleset is None else ruleset,
+            canonical_labels(),
+            {"/dependency-graph/sbom": {"sbom": {}}, "/private-vulnerability-reporting": {"enabled": True}},
+        )
+
+    def test_well_formed_ruleset_mismatches_are_drift(self):
+        cases = [
+            ("id", lambda r: r.update(id=21944160), "ruleset.id"),
+            ("name", lambda r: r.update(name="Other"), "ruleset.name"),
+            ("source", lambda r: r.update(source="other/repo"), "ruleset.source"),
+            ("source_type", lambda r: r.update(source_type="Organization"), "ruleset.source_type"),
+            ("target", lambda r: r.update(target="tag"), "ruleset.target"),
+            ("exclude", lambda r: r["conditions"]["ref_name"].update(exclude=["refs/heads/main"]), "ruleset.ref_exclude"),
+            ("extra", lambda r: r["rules"].append({"type": "required_signatures"}), "ruleset.rule_types"),
+            ("absent", lambda r: r["rules"].pop(3), "ruleset.rule_types"),
+            ("review", lambda r: r["rules"][3]["parameters"].update(require_code_owner_review=True), "ruleset.require_code_owner_review"),
+            ("strict", lambda r: r["rules"][4]["parameters"].update(strict_required_status_checks_policy=True), "ruleset.strict_required_status_checks"),
+            ("producer", lambda r: r["rules"][4]["parameters"]["required_status_checks"][0].update(integration_id=1), "ruleset.required_status_checks"),
+            ("unbound", lambda r: r["rules"][4]["parameters"]["required_status_checks"][0].update(integration_id=None), "ruleset.required_status_checks"),
+            ("bypass", lambda r: r.update(bypass_actors=[{"actor_id": 1, "actor_type": "Integration", "bypass_mode": "always"}]), "ruleset.bypass_actors"),
+        ]
+        for name, mutate, expected in cases:
+            with self.subTest(case=name):
+                ruleset = canonical_ruleset()
+                mutate(ruleset)
+                audit = RUNNER.run_audit(self.live_client(ruleset), self.canonical_run_fixture())
+                self.assertEqual(audit["classification"], "policy-drift", audit)
+                self.assertIn(expected, {item["control"] for item in audit["policy_findings"]})
+
+    def test_malformed_or_incomplete_ruleset_is_infrastructure_failure(self):
+        cases = [
+            ("missing bypass", lambda r: r.pop("bypass_actors")),
+            ("null bypass", lambda r: r.update(bypass_actors=None)),
+            ("missing identity", lambda r: r.pop("id")),
+            ("bool identity", lambda r: r.update(id=True)),
+            ("missing exclusion", lambda r: r["conditions"]["ref_name"].pop("exclude")),
+            ("duplicate type", lambda r: r["rules"].append({"type": "deletion"})),
+            ("malformed rule", lambda r: r["rules"].append(None)),
+            ("missing rules", lambda r: r.pop("rules")),
+            ("missing parameter", lambda r: r["rules"][3]["parameters"].pop("required_reviewers")),
+            ("bool count", lambda r: r["rules"][3]["parameters"].update(required_approving_review_count=False)),
+            ("int bool", lambda r: r["rules"][4]["parameters"].update(strict_required_status_checks_policy=0)),
+            ("missing producer", lambda r: r["rules"][4]["parameters"]["required_status_checks"][0].pop("integration_id")),
+            ("bool producer", lambda r: r["rules"][4]["parameters"]["required_status_checks"][0].update(integration_id=True)),
+            ("duplicate context", lambda r: r["rules"][4]["parameters"]["required_status_checks"].append({"context": "Merge Gate", "integration_id": 15368})),
+        ]
+        for name, mutate in cases:
+            with self.subTest(case=name):
+                ruleset = canonical_ruleset()
+                mutate(ruleset)
+                audit = RUNNER.run_audit(self.live_client(ruleset), self.canonical_run_fixture())
+                self.assertEqual(audit["classification"], "infrastructure-failure", audit)
+                self.assertTrue(audit["infrastructure_failures"])
+                self.assertTrue(audit["manual_readback"])
+
+    def test_repository_type_is_not_coerced(self):
+        repository = canonical_repository()
+        repository["web_commit_signoff_required"] = 0
+        audit = RUNNER.run_audit(self.live_client(repository=repository), self.canonical_run_fixture())
+        self.assertEqual(audit["classification"], "infrastructure-failure", audit)
+
     def test_live_required_context_drift_is_detected_from_canonical_policy(self):
         policy = json.loads(RUNNER.POLICY_PATH.read_text(encoding="utf-8"))
         ruleset = canonical_ruleset()
         required = next(rule for rule in ruleset["rules"] if rule["type"] == "required_status_checks")
-        required["parameters"]["required_status_checks"] = [{"context": "workloads-ci"}]
+        required["parameters"]["required_status_checks"] = [{"context": "workloads-ci", "integration_id": 15368}]
         client = FakeReadClient(
             canonical_repository(),
             ruleset,
@@ -204,7 +282,7 @@ class AuditClassifierTests(unittest.TestCase):
         )
         findings, manual = RUNNER.run_live_policy_checks(client, policy)
         ids = {item["control"] for item in findings}
-        self.assertIn("ruleset.required_status_contexts", ids)
+        self.assertIn("ruleset.required_status_checks", ids)
         self.assertTrue(manual)
 
     def test_live_repository_setting_drift_is_detected(self):
