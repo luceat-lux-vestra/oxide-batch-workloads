@@ -165,6 +165,15 @@ class RepositorySettingsPolicyTests(unittest.TestCase):
                 self.assertIs(type(controls[key]["expected"]), type(value))
                 self.assertEqual(controls[key]["expected"], value)
 
+    def test_bypass_is_required_but_write_authority_readback_is_manual(self) -> None:
+        control = next(c for c in self.policy["controls"] if c["id"] == "ruleset.bypass_actors")
+        self.assertEqual(control["classification"], "required")
+        self.assertEqual(control["expected"], [])
+        self.assertEqual(control["readback"], "manual-readback")
+        self.assertIn("ruleset write access", control["rationale"])
+        self.assertIn("47271158689", control["rationale"])
+        self.assertIn("#get-a-repository-ruleset", control["rationale"])
+
     def test_codeql_desired_state_is_manual_not_claimed_live(self) -> None:
         controls = {c["id"]: c for c in self.policy["controls"]}
         default = controls["security.codeql_default_setup"]

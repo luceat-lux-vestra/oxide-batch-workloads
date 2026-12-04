@@ -200,7 +200,59 @@ class AuditClassifierTests(unittest.TestCase):
         audit = RUNNER.run_audit(self.live_client(), self.canonical_run_fixture())
         self.assertEqual(audit["classification"], "clean", audit)
         self.assertEqual(audit["policy_findings"], [])
-        self.assertTrue(audit["manual_readback"])
+        self.assertIn(
+            {"id": "ruleset.bypass_actors", "classification": "required", "expected": []},
+            audit["manual_readback"],
+        )
+
+    def test_low_privilege_bypass_projection_preserves_other_live_checks(self):
+        ruleset = canonical_ruleset()
+        del ruleset["bypass_actors"]
+        client = self.live_client(ruleset)
+        calls = []
+        get = client.get
+        get_all = client.get_all
+
+        def tracked_get(path):
+            calls.append(path)
+            return get(path)
+
+        def tracked_get_all(path):
+            calls.append(path)
+            return get_all(path)
+
+        client.get = tracked_get
+        client.get_all = tracked_get_all
+        audit = RUNNER.run_audit(client, self.canonical_run_fixture())
+        self.assertEqual(audit["classification"], "clean", audit)
+        self.assertEqual(audit["policy_findings"], [])
+        self.assertEqual(audit["infrastructure_failures"], [])
+        self.assertIn(
+            {"id": "ruleset.bypass_actors", "classification": "required", "expected": []},
+            audit["manual_readback"],
+        )
+        self.assertIn("/dependency-graph/sbom", calls)
+        self.assertIn("/private-vulnerability-reporting", calls)
+        self.assertIn("/labels", calls)
+        self.assertIn("/issues?state=open", calls)
+
+    def test_omitted_bypass_does_not_mask_downstream_drift_or_readback_failure(self):
+        ruleset = canonical_ruleset()
+        del ruleset["bypass_actors"]
+        client = self.live_client(ruleset)
+        client.special["/private-vulnerability-reporting"] = {"enabled": False}
+        audit = RUNNER.run_audit(client, self.canonical_run_fixture())
+        self.assertEqual(audit["classification"], "policy-drift", audit)
+        self.assertIn("security.private_vulnerability_reporting", {f["control"] for f in audit["policy_findings"]})
+        self.assertIn("ruleset.bypass_actors", {c["id"] for c in audit["manual_readback"]})
+        client.special["/private-vulnerability-reporting"] = {}
+        audit = RUNNER.run_audit(client, self.canonical_run_fixture())
+        self.assertEqual(audit["classification"], "infrastructure-failure", audit)
+        self.assertTrue(audit["infrastructure_failures"])
+        self.assertIn("ruleset.bypass_actors", {c["id"] for c in audit["manual_readback"]})
+        del ruleset["conditions"]["ref_name"]["exclude"]
+        audit = RUNNER.run_audit(self.live_client(ruleset), self.canonical_run_fixture())
+        self.assertEqual(audit["classification"], "infrastructure-failure", audit)
 
     def live_client(self, ruleset=None, repository=None):
         return FakeReadClient(
@@ -225,6 +277,7 @@ class AuditClassifierTests(unittest.TestCase):
             ("producer", lambda r: r["rules"][4]["parameters"]["required_status_checks"][0].update(integration_id=1), "ruleset.required_status_checks"),
             ("unbound", lambda r: r["rules"][4]["parameters"]["required_status_checks"][0].update(integration_id=None), "ruleset.required_status_checks"),
             ("bypass", lambda r: r.update(bypass_actors=[{"actor_id": 1, "actor_type": "Integration", "bypass_mode": "always"}]), "ruleset.bypass_actors"),
+            ("null-id bypass", lambda r: r.update(bypass_actors=[{"actor_id": None, "actor_type": "DeployKey", "bypass_mode": "always"}]), "ruleset.bypass_actors"),
         ]
         for name, mutate, expected in cases:
             with self.subTest(case=name):
@@ -236,8 +289,14 @@ class AuditClassifierTests(unittest.TestCase):
 
     def test_malformed_or_incomplete_ruleset_is_infrastructure_failure(self):
         cases = [
-            ("missing bypass", lambda r: r.pop("bypass_actors")),
             ("null bypass", lambda r: r.update(bypass_actors=None)),
+            ("non-list bypass", lambda r: r.update(bypass_actors={})),
+            ("non-object actor", lambda r: r.update(bypass_actors=[None])),
+            ("missing actor fields", lambda r: r.update(bypass_actors=[{}])),
+            ("missing actor id", lambda r: r.update(bypass_actors=[{"actor_type": "Integration", "bypass_mode": "always"}])),
+            ("bool actor id", lambda r: r.update(bypass_actors=[{"actor_id": True, "actor_type": "Integration", "bypass_mode": "always"}])),
+            ("empty actor type", lambda r: r.update(bypass_actors=[{"actor_id": 1, "actor_type": "", "bypass_mode": "always"}])),
+            ("malformed bypass mode", lambda r: r.update(bypass_actors=[{"actor_id": 1, "actor_type": "Integration", "bypass_mode": 1}])),
             ("missing identity", lambda r: r.pop("id")),
             ("bool identity", lambda r: r.update(id=True)),
             ("missing exclusion", lambda r: r["conditions"]["ref_name"].pop("exclude")),
@@ -355,6 +414,7 @@ class AuditClassifierTests(unittest.TestCase):
                 "repository.allow_update_branch",
                 "repository.squash_merge_commit_title",
                 "repository.squash_merge_commit_message",
+                "ruleset.bypass_actors",
             }
             <= manual_ids
         )

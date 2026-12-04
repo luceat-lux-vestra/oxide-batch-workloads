@@ -224,8 +224,17 @@ def actual_ruleset_value(control_id, ruleset):
         return required_field(parameters, status_fields[control_id], bool, "required_status_checks.parameters")
     if control_id == "ruleset.bypass_actors":
         actors = required_field(ruleset, "bypass_actors", list, "ruleset")
-        if any(not isinstance(actor, dict) for actor in actors):
-            raise ApiFailure("bypass_actors contains malformed entries")
+        for actor in actors:
+            location = "ruleset.bypass_actors[]"
+            actor_type = required_field(actor, "actor_type", str, location)
+            bypass_mode = required_field(actor, "bypass_mode", str, location)
+            if not actor_type.strip() or not bypass_mode.strip():
+                raise ApiFailure(f"{location} contains an empty actor_type or bypass_mode")
+            if "actor_id" not in actor:
+                raise ApiFailure(f"{location} omitted required field 'actor_id'")
+            actor_id = actor["actor_id"]
+            if actor_id is not None and (type(actor_id) is not int or actor_id <= 0):
+                raise ApiFailure(f"{location}.actor_id has malformed value")
         return actors
     raise KeyError(control_id)
 
@@ -299,6 +308,14 @@ def run_live_policy_checks(client, policy):
         readback = control["readback"]
         if readback == "manual-readback":
             manual.append({"id": control_id, "classification": control["classification"], "expected": control["expected"]})
+            # GitHub projects bypass_actors out of responses without ruleset
+            # write access. Only this documented manual control has optional
+            # observation; absence is not an empty list or a verified PASS.
+            if control_id != "ruleset.bypass_actors" or "bypass_actors" not in ruleset:
+                continue
+            actual = actual_ruleset_value(control_id, ruleset)
+            if not compare_expected(control_id, control["expected"], actual):
+                findings.append(finding(control_id, f"expected {control['expected']!r}, live readback {actual!r}"))
             continue
         try:
             if readback == "repository-api":

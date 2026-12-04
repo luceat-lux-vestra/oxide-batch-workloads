@@ -16,7 +16,9 @@ pull-request code.
 
 The detector classifies a run as:
 
-- `clean`: all continuously automatable controls were read and matched;
+- `clean`: all continuously automatable controls were read and matched, with
+  no confirmed mismatch or malformed explicitly observed manual evidence;
+  this is a scoped audit result, not full policy acceptance;
 - `policy-drift`: at least one authoritative control produced a confirmed
   mismatch;
 - `infrastructure-failure`: API/readback/tooling failure prevented a complete
@@ -48,7 +50,7 @@ The machine-readable settings policy remains authoritative for expected live
 values and readback classification. The existing checker verifies exact main
 ruleset identity, scope, rule inventory, review/status parameters and the
 required `Merge Gate` producer, not context text alone. Missing or malformed
-automated evidence (including bypass actors), duplicate rules or status contexts
+automated evidence, duplicate rules or status contexts
 are infrastructure failures, not empty/default values. Well-formed mismatches
 are policy drift. Native non-strict status enforcement does not waive the local
 current-composition proof. The scheduled audit must not copy those
@@ -72,6 +74,25 @@ therefore classified `manual-readback`; an omitted field is not a confirmed
 policy mismatch. For any control still classified as automated, a missing
 required API field is treated fail-closed as `infrastructure-failure` rather
 than being coerced to `None` and misreported as drift.
+
+### Ruleset bypass authority
+
+The required no-bypass invariant is unchanged: `ruleset.bypass_actors`
+must be an explicit empty list in an authorized readback. The
+[Get a repository ruleset API contract (2022-11-28)](https://docs.github.com/en/rest/repos/rules?apiVersion=2022-11-28#get-a-repository-ruleset)
+returns this field only to callers with ruleset write access. Live push run
+`47271158689` after PR #416 proved that the read-only detector receives a
+projection without the field. The control is therefore explicitly
+`manual-readback`, not continuously monitored; omission never proves an
+empty list or PASS. Continue checking all other automated controls. If the
+field is explicitly returned, validate its type and actor entries: a
+well-formed nonempty list is policy drift, malformed evidence is an
+infrastructure failure. Keep the manual inventory entry even when the field
+is visible. No general optional-field fallback or credential expansion is
+authorized. Require a fresh authorized explicit no-bypass readback for merge
+and acceptance, independently of the scheduled audit. Scoped clean may
+recover the owned reporter issue without implying administrator proof or
+complete policy acceptance.
 
 ## Owned issue lifecycle
 
