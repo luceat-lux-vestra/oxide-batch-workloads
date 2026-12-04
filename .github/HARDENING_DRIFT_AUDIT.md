@@ -45,14 +45,22 @@ The audit composes existing sources and validators:
 | settings classified `manual-readback` | `.github/repository-settings-policy.json` | explicitly reported, not claimed as continuously checked |
 
 The machine-readable settings policy remains authoritative for expected live
-values and readback classification. The scheduled audit must not copy those
+values and readback classification. The existing checker verifies exact main
+ruleset identity, scope, rule inventory, review/status parameters and the
+required `Merge Gate` producer, not context text alone. Missing or malformed
+automated evidence (including bypass actors), duplicate rules or status contexts
+are infrastructure failures, not empty/default values. Well-formed mismatches
+are policy drift. Native non-strict status enforcement does not waive the local
+current-composition proof. The scheduled audit must not copy those
 expected values into workflow YAML.
 
 ## Manual-readback controls
 
 Controls whose canonical policy says `manual-readback` are included in every
 audit result as an explicit inventory. Their expected state remains policy,
-but the low-privilege scheduled workflow does not claim to verify them. No
+but the low-privilege scheduled workflow does not claim to verify them. CodeQL manual controls describe the accepted advanced four-language
+scheduled/manual exact-source design and intended retired default setup; source
+alone does not prove the administrator cutover or scan results. No
 high-privilege PAT or repository-admin secret is introduced merely to improve
 automation coverage.
 

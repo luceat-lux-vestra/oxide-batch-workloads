@@ -4,6 +4,12 @@
   "ruleset_id": 21944159,
   "controls": [
     {
+      "id": "repository.full_name",
+      "classification": "required",
+      "readback": "repository-api",
+      "expected": "luceat-lux-vestra/oxide-batch-workloads"
+    },
+    {
       "id": "repository.visibility",
       "classification": "required",
       "readback": "repository-api",
@@ -72,16 +78,96 @@
       "rationale": "DCO-style web signoff is not cryptographic signed-commit enforcement and is not required by this hardening policy."
     },
     {
+      "id": "ruleset.id",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": 21944159
+    },
+    {
+      "id": "ruleset.name",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": "Protect main"
+    },
+    {
+      "id": "ruleset.source",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": "luceat-lux-vestra/oxide-batch-workloads"
+    },
+    {
+      "id": "ruleset.source_type",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": "Repository"
+    },
+    {
+      "id": "ruleset.target",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": "branch"
+    },
+    {
+      "id": "ruleset.ref_include",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": [
+        "~DEFAULT_BRANCH"
+      ]
+    },
+    {
+      "id": "ruleset.ref_exclude",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": []
+    },
+    {
+      "id": "ruleset.rule_types",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_linear_history",
+        "required_status_checks"
+      ]
+    },
+    {
+      "id": "ruleset.dismiss_stale_reviews_on_push",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": true
+    },
+    {
+      "id": "ruleset.required_reviewers",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": []
+    },
+    {
+      "id": "ruleset.require_code_owner_review",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": false
+    },
+    {
+      "id": "ruleset.require_last_push_approval",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": false
+    },
+    {
+      "id": "ruleset.do_not_enforce_on_create",
+      "classification": "required",
+      "readback": "ruleset-api",
+      "expected": false
+    },
+    {
       "id": "ruleset.enforcement",
       "classification": "required",
       "readback": "ruleset-api",
       "expected": "active"
-    },
-    {
-      "id": "ruleset.target_default_branch",
-      "classification": "required",
-      "readback": "ruleset-api",
-      "expected": true
     },
     {
       "id": "ruleset.deletion_protection",
@@ -142,12 +228,16 @@
       "expected": false
     },
     {
-      "id": "ruleset.required_status_contexts",
+      "id": "ruleset.required_status_checks",
       "classification": "required",
       "readback": "ruleset-api",
       "expected": [
-        "Merge Gate"
-      ]
+        {
+          "context": "Merge Gate",
+          "integration_id": 15368
+        }
+      ],
+      "rationale": "Single protected Merge Gate (PR #191); bind the check to the GitHub Actions producer, not context text alone."
     },
     {
       "id": "ruleset.bypass_actors",
@@ -251,11 +341,11 @@
       "rationale": "Confirmed 2026-09-03: GET /repos/.../private-vulnerability-reporting returned {\"enabled\": true}. Verified this endpoint requires no authentication at all (plain unauthenticated curl returns HTTP 200 with the same body), so unlike the other manual-readback controls, a future #38 low-privilege GITHUB_TOKEN (or no token) can read this deterministically. SECURITY.md directs in-scope reports to GitHub PVR and framework reports to luceat-lux-vestra/oxide-batch Security Advisories, consistent with this state."
     },
     {
-      "id": "security.code_scanning",
+      "id": "security.codeql_default_setup",
       "classification": "conditional",
       "readback": "manual-readback",
-      "expected": true,
-      "rationale": "Confirmed 2026-09-03 via `gh api repos/.../code-scanning/default-setup`: GitHub default setup was configured with languages=[actions,python]. Hardening Reassessment #104 treats that language evidence as stale for current repository contents; the same authoritative default-setup endpoint must be re-read after supported configuration changes so maintained CodeQL-supported source surfaces are covered rather than inferred from the fact that CodeQL is merely enabled."
+      "expected": "not-configured",
+      "rationale": "Desired administrator state after the advanced setup cutover staged in PR #182 and the exact-source four-language design in #188/PR #189; actual code-scanning/default-setup readback remains manual and unverified under #181. Do not disable the replacement scanner."
     },
     {
       "id": "security.code_scanning_languages",
@@ -267,7 +357,7 @@
         "java-kotlin",
         "rust"
       ],
-      "rationale": "Desired live default-setup coverage for the repository's maintained GitHub Actions/Python governance code, maintained Java comparative benchmark controls, and first-class Rust workloads. Java/Kotlin coverage was measured over 5/5 Java files, and Hardening Reassessment #104/#123 later closed the Rust residual with GitHub-managed default-setup run 35684911979: Analyze (actions), Analyze (python), Analyze (java-kotlin), and Analyze (rust) all succeeded, including Rust analysis/SARIF/results upload. Current main continues to emit the same four managed analyses. Keep one CodeQL authority; the selected language set remains an administration/manual-readback control and no competing advanced-setup workflow is accepted."
+      "rationale": "Accepted advanced .github/workflows/codeql.yml weekly/manual exact protected-main source scan covers Actions, Python, Rust and Java/Kotlin, with original SARIF and independent release preflight (#188/PR #189). This manual-readback control requires actual configuration and coverage evidence, not merely YAML or selective PR runtime compatibility. Historical default-setup evidence is not current proof."
     },
     {
       "id": "security.signed_commits",

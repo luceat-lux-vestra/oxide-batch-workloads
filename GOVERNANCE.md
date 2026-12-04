@@ -54,12 +54,12 @@ The audit fails closed when any of the following is missing, stale, contradictor
 
 ## Merge and closure gate
 
-Repository governance changes that require a pull request follow the same proof-obligation gate as product work:
+Repository governance changes that require a pull request follow the local [EG-AI-001](docs/engineering/agent-execution-policy.md), [recovery](docs/engineering/agent-recovery.md) and [workload policy](docs/engineering/workloads-agent-policy.md). Live GitHub metadata is descriptive evidence; accepted contracts and authorization govern mutation. Native `Protect main` requires `Merge Gate` (Actions producer 15368); strict/up-to-date is false, not a waiver of current-composition proof.
 
 - review the exact final PR HEAD;
-- any HEAD movement invalidates the prior review verdict;
+- any HEAD movement invalidates the prior review verdict; unchanged HEAD with base movement requires claim-scoped evidence review under recovery;
 - GitHub Actions is the authoritative final verification source;
 - CI green is necessary but not sufficient;
 - squash merge only, guarded by the exact expected HEAD SHA;
 - returned squash SHA must equal a fresh read of `main`;
-- close the governing issue only after successful post-merge validation.
+- close the governing issue only after applicable post-merge validation and residual ownership; distinguish source adoption and full operational acceptance.
