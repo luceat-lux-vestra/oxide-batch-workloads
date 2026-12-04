@@ -11,8 +11,17 @@ use postgres_postgres::endurance::resume::{reconcile_resume_status, ResumeState}
 use postgres_postgres::endurance::{EnduranceFailure, EnduranceReader};
 use serde_json::json;
 
-fn workload_binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_postgres-postgres"))
+// These synthetic evidence tests never execute the workload identity input.
+// Use a small, non-executable file while exercising the real SHA-256 check.
+fn fixture(root: &Path) -> PathBuf {
+    root.join("synthetic-workload.bin")
+}
+
+fn create_fixture(root: &Path) -> PathBuf {
+    fs::create_dir(root).expect("create isolated evidence fixture root");
+    let path = fixture(root);
+    fs::write(&path, b"abc").expect("write synthetic identity fixture");
+    path
 }
 
 fn temp_root(label: &str) -> PathBuf {
@@ -23,7 +32,8 @@ fn temp_root(label: &str) -> PathBuf {
 }
 
 fn new_store(root: &Path, campaign_id: &str) -> EvidenceStore {
-    EvidenceStore::open(root, campaign_id, &workload_binary()).expect("initialize Slice F evidence")
+    let binary = create_fixture(root);
+    EvidenceStore::open(root, campaign_id, &binary).expect("initialize Slice F evidence")
 }
 
 fn write_success(store: &EvidenceStore, sequence: u64, execution_kind: &str) {
@@ -125,9 +135,9 @@ fn fresh_campaign_is_ready_for_one_samples_are_observational_and_inspection_is_r
     .expect("write observational samples");
 
     let before = snapshot_tree(&root);
-    let first = reconcile_resume_status(&root, &campaign_id, &workload_binary())
+    let first = reconcile_resume_status(&root, &campaign_id, &fixture(&root))
         .expect("reconcile fresh campaign");
-    let second = reconcile_resume_status(&root, &campaign_id, &workload_binary())
+    let second = reconcile_resume_status(&root, &campaign_id, &fixture(&root))
         .expect("repeat fresh campaign reconciliation");
     let after = snapshot_tree(&root);
 
@@ -162,7 +172,7 @@ fn contiguous_success_frontier_preserves_reader_and_crash_schedule() {
         write_success(&store, sequence, "clean");
     }
 
-    let before_crash = reconcile_resume_status(&root, &campaign_id, &workload_binary())
+    let before_crash = reconcile_resume_status(&root, &campaign_id, &fixture(&root))
         .expect("reconcile before scheduled crash");
     assert_eq!(before_crash.state, ResumeState::Ready);
     assert_eq!(before_crash.frontier_sequence, 23);
@@ -175,7 +185,7 @@ fn contiguous_success_frontier_preserves_reader_and_crash_schedule() {
     assert_eq!(crash_plan.failure, EnduranceFailure::BeforeCommit);
 
     write_success(&store, 24, "crash");
-    let after_crash = reconcile_resume_status(&root, &campaign_id, &workload_binary())
+    let after_crash = reconcile_resume_status(&root, &campaign_id, &fixture(&root))
         .expect("reconcile after scheduled crash success");
     assert_eq!(after_crash.state, ResumeState::Ready);
     assert_eq!(after_crash.frontier_sequence, 24);
@@ -198,7 +208,7 @@ fn failure_and_incomplete_frontiers_block_without_advancing() {
     write_success(&failure_store, 1, "clean");
     write_failure(&failure_store, 2);
 
-    let failed = reconcile_resume_status(&failure_root, &failure_campaign, &workload_binary())
+    let failed = reconcile_resume_status(&failure_root, &failure_campaign, &fixture(&failure_root))
         .expect("reconcile failed frontier");
     assert_eq!(failed.state, ResumeState::BlockedFailure);
     assert_eq!(failed.frontier_sequence, 1);
@@ -217,7 +227,7 @@ fn failure_and_incomplete_frontiers_block_without_advancing() {
         .expect("record started event");
 
     let incomplete =
-        reconcile_resume_status(&incomplete_root, &incomplete_campaign, &workload_binary())
+        reconcile_resume_status(&incomplete_root, &incomplete_campaign, &fixture(&incomplete_root))
             .expect("reconcile incomplete frontier");
     assert_eq!(incomplete.state, ResumeState::BlockedIncomplete);
     assert_eq!(incomplete.frontier_sequence, 0);
@@ -249,7 +259,7 @@ fn singleton_event_disagreement_gap_and_duplicate_terminal_fail_closed() {
     let disagreement = reconcile_resume_status(
         &disagreement_root,
         &disagreement_campaign,
-        &workload_binary(),
+        &fixture(&disagreement_root),
     )
     .expect("reconcile singleton/event disagreement");
     assert_eq!(disagreement.state, ResumeState::BlockedInconsistentEvidence);
@@ -259,7 +269,7 @@ fn singleton_event_disagreement_gap_and_duplicate_terminal_fail_closed() {
     let gap_store = new_store(&gap_root, &gap_campaign);
     write_success(&gap_store, 1, "clean");
     write_success(&gap_store, 3, "clean");
-    let gap = reconcile_resume_status(&gap_root, &gap_campaign, &workload_binary())
+    let gap = reconcile_resume_status(&gap_root, &gap_campaign, &fixture(&gap_root))
         .expect("reconcile evidence gap");
     assert_eq!(gap.state, ResumeState::BlockedInconsistentEvidence);
     assert_eq!(gap.frontier_sequence, 1);
@@ -277,7 +287,7 @@ fn singleton_event_disagreement_gap_and_duplicate_terminal_fail_closed() {
         )
         .expect("record duplicate success terminal");
     let duplicate =
-        reconcile_resume_status(&duplicate_root, &duplicate_campaign, &workload_binary())
+        reconcile_resume_status(&duplicate_root, &duplicate_campaign, &fixture(&duplicate_root))
             .expect("reconcile duplicate terminal");
     assert_eq!(duplicate.state, ResumeState::BlockedInconsistentEvidence);
 
@@ -300,7 +310,7 @@ fn malformed_or_conflicting_evidence_fails_closed() {
     )
     .expect("write malformed failure evidence");
     let malformed =
-        reconcile_resume_status(&malformed_root, &malformed_campaign, &workload_binary())
+        reconcile_resume_status(&malformed_root, &malformed_campaign, &fixture(&malformed_root))
             .expect("reconcile malformed evidence");
     assert_eq!(malformed.state, ResumeState::BlockedInconsistentEvidence);
 
@@ -309,10 +319,64 @@ fn malformed_or_conflicting_evidence_fails_closed() {
     let conflict_store = new_store(&conflict_root, &conflict_campaign);
     write_success(&conflict_store, 1, "clean");
     write_failure(&conflict_store, 1);
-    let conflict = reconcile_resume_status(&conflict_root, &conflict_campaign, &workload_binary())
-        .expect("reconcile conflicting terminal evidence");
+    let conflict =
+        reconcile_resume_status(&conflict_root, &conflict_campaign, &fixture(&conflict_root))
+            .expect("reconcile conflicting terminal evidence");
     assert_eq!(conflict.state, ResumeState::BlockedInconsistentEvidence);
 
     fs::remove_dir_all(malformed_root).expect("remove malformed evidence");
     fs::remove_dir_all(conflict_root).expect("remove conflict evidence");
+}
+
+#[test]
+fn same_path_same_size_identity_mutation_is_rejected_without_evidence_changes() {
+    let root = temp_root("identity");
+    let campaign_id = format!("resumeidentity{}", support::nonce());
+    let store = new_store(&root, &campaign_id);
+    let binary = fixture(&root);
+    let identity = &store.campaign().workload_binary;
+    assert_eq!(
+        identity.path,
+        fs::canonicalize(&binary)
+            .expect("canonical fixture path")
+            .display()
+            .to_string()
+    );
+    assert_eq!(identity.size_bytes, 3);
+    assert_eq!(
+        identity.sha256,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+
+    let campaign_dir = store.campaign_dir().to_path_buf();
+    let before = snapshot_tree(&campaign_dir);
+    let ready = reconcile_resume_status(&root, &campaign_id, &binary)
+        .expect("reconcile original fixture");
+    assert_eq!(ready.state, ResumeState::Ready);
+
+    fs::write(&binary, b"abd").expect("mutate fixture bytes without changing size");
+    assert_eq!(fs::metadata(&binary).expect("stat mutated fixture").len(), 3);
+    let mutated = reconcile_resume_status(&root, &campaign_id, &binary)
+        .expect("reconcile mutated fixture");
+    assert_eq!(mutated.state, ResumeState::BlockedInconsistentEvidence);
+    assert!(mutated
+        .reason
+        .as_deref()
+        .expect("identity rejection reason")
+        .contains("campaign identity/provenance validation failed"));
+    assert_eq!(snapshot_tree(&campaign_dir), before);
+
+    fs::remove_file(&binary).expect("remove identity fixture");
+    let missing = reconcile_resume_status(&root, &campaign_id, &binary)
+        .expect("reconcile missing fixture");
+    assert_eq!(missing.state, ResumeState::BlockedInconsistentEvidence);
+    assert_eq!(snapshot_tree(&campaign_dir), before);
+
+    fs::write(&binary, b"abc").expect("restore original fixture bytes");
+    let restored = reconcile_resume_status(&root, &campaign_id, &binary)
+        .expect("reconcile restored fixture");
+    assert_eq!(restored, ready);
+    assert_eq!(snapshot_tree(&campaign_dir), before);
+
+    fs::remove_dir_all(root).expect("remove Slice F identity fixture");
 }

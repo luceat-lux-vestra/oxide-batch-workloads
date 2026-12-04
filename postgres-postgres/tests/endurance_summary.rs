@@ -1,7 +1,7 @@
 #![cfg(any(target_os = "linux", target_os = "android"))]
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -15,8 +15,17 @@ use serde_json::{json, Value};
 
 const CAMPAIGN_CREATED_AT: u64 = 1_000_000;
 
-fn workload_binary() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_postgres-postgres"))
+// These synthetic evidence tests never execute the workload identity input.
+// Use a small, non-executable file while exercising the real SHA-256 check.
+fn fixture(root: &Path) -> PathBuf {
+    root.join("synthetic-workload.bin")
+}
+
+fn create_fixture(root: &Path) -> PathBuf {
+    fs::create_dir(root).expect("create isolated evidence fixture root");
+    let path = fixture(root);
+    fs::write(&path, b"abc").expect("write synthetic identity fixture");
+    path
 }
 
 fn endurancectl_binary() -> PathBuf {
@@ -221,7 +230,7 @@ fn write_samples(store: &EvidenceStore) {
 fn success_fixture(label: &str, frontier: u64) -> (PathBuf, String) {
     let root = temp_root(label);
     let campaign_id = format!("summary{}{}", label.replace('-', ""), unique_nanos());
-    let binary = workload_binary();
+    let binary = create_fixture(&root);
     let store = EvidenceStore::open(&root, &campaign_id, &binary)
         .expect("initialize synthetic summary campaign");
     rewrite_campaign_start(&store);
@@ -261,7 +270,7 @@ fn accepted_fixture_reconciles_schedule_resources_and_atomic_summary() {
     let iteration_before = fs::read(&iteration_path).expect("read iteration before summary");
 
     let summary = summarize_campaign_with_reconciliation_for_test(
-        &workload_binary(),
+        &fixture(&root),
         &root,
         &campaign_id,
         short_policy(49),
@@ -322,7 +331,7 @@ fn floor_and_crash_count_failures_are_explicit_rejection_reasons() {
     let (root, campaign_id) = success_fixture("floors", 49);
 
     let time_rejected = summarize_campaign_with_reconciliation_for_test(
-        &workload_binary(),
+        &fixture(&root),
         &root,
         &campaign_id,
         SummaryAcceptancePolicy {
@@ -338,7 +347,7 @@ fn floor_and_crash_count_failures_are_explicit_rejection_reasons() {
         .contains(&SummaryReasonCode::ElapsedBelowMinimum));
 
     let count_rejected = summarize_campaign_with_reconciliation_for_test(
-        &workload_binary(),
+        &fixture(&root),
         &root,
         &campaign_id,
         SummaryAcceptancePolicy {
@@ -354,7 +363,7 @@ fn floor_and_crash_count_failures_are_explicit_rejection_reasons() {
         .contains(&SummaryReasonCode::CompletedIterationsBelowMinimum));
 
     let crash_rejected = summarize_campaign_with_reconciliation_for_test(
-        &workload_binary(),
+        &fixture(&root),
         &root,
         &campaign_id,
         SummaryAcceptancePolicy {
@@ -390,7 +399,7 @@ fn semantic_schedule_mismatch_is_rejected_without_becoming_framework_attribution
     .expect("write semantic mismatch");
 
     let summary = summarize_campaign_with_reconciliation_for_test(
-        &workload_binary(),
+        &fixture(&root),
         &root,
         &campaign_id,
         short_policy(1),
@@ -412,7 +421,7 @@ fn semantic_schedule_mismatch_is_rejected_without_becoming_framework_attribution
 fn durable_failure_and_gap_states_fail_closed() {
     let root = temp_root("failure");
     let campaign_id = format!("summaryfailure{}", unique_nanos());
-    let binary = workload_binary();
+    let binary = create_fixture(&root);
     let store =
         EvidenceStore::open(&root, &campaign_id, &binary).expect("initialize failure fixture");
     rewrite_campaign_start(&store);
@@ -468,15 +477,16 @@ fn durable_failure_and_gap_states_fail_closed() {
 
     let gap_root = temp_root("gap");
     let gap_campaign = format!("summarygap{}", unique_nanos());
+    let gap_binary = create_fixture(&gap_root);
     let gap_store =
-        EvidenceStore::open(&gap_root, &gap_campaign, &binary).expect("initialize gap fixture");
+        EvidenceStore::open(&gap_root, &gap_campaign, &gap_binary).expect("initialize gap fixture");
     rewrite_campaign_start(&gap_store);
     write_success(&gap_store, 2);
     write_samples(&gap_store);
     drop(gap_store);
 
     let gap_summary = summarize_campaign_with_reconciliation_for_test(
-        &binary,
+        &gap_binary,
         &gap_root,
         &gap_campaign,
         SummaryAcceptancePolicy {
@@ -512,7 +522,7 @@ fn database_reconciliation_rejects_missing_and_recovery_required_executions() {
     };
 
     let summary = summarize_campaign_with_reconciliation_for_test(
-        &workload_binary(),
+        &fixture(&root),
         &root,
         &campaign_id,
         short_policy(1),
@@ -530,6 +540,47 @@ fn database_reconciliation_rejects_missing_and_recovery_required_executions() {
         .contains(&SummaryReasonCode::RecoveryRequiredExecutionsRemain));
 
     fs::remove_dir_all(root).expect("remove database summary fixture");
+}
+
+#[test]
+fn summary_rejects_same_path_same_size_identity_mutation_before_publication() {
+    let (root, campaign_id) = success_fixture("identity", 1);
+    let binary = fixture(&root);
+    let campaign_dir = root.join(&campaign_id);
+    let campaign_path = campaign_dir.join("campaign.json");
+    let events_path = campaign_dir.join("events.jsonl");
+    let iteration_path = campaign_dir.join("iterations/000001.json");
+    let campaign_before = fs::read(&campaign_path).expect("read original campaign");
+    let events_before = fs::read(&events_path).expect("read original events");
+    let iteration_before = fs::read(&iteration_path).expect("read original iteration");
+
+    fs::write(&binary, b"abd").expect("mutate fixture bytes without changing size");
+    assert_eq!(fs::metadata(&binary).expect("stat mutated fixture").len(), 3);
+    let error = summarize_campaign_with_reconciliation_for_test(
+        &binary,
+        &root,
+        &campaign_id,
+        short_policy(1),
+        CAMPAIGN_CREATED_AT + 10,
+        passing_database(1),
+    )
+    .expect_err("summary must reject changed binary identity");
+    assert!(format!("{error:#}").contains("campaign metadata conflicts"));
+    assert!(!campaign_dir.join("summary.json").exists());
+    assert_eq!(
+        fs::read(&campaign_path).expect("read campaign after rejection"),
+        campaign_before
+    );
+    assert_eq!(
+        fs::read(&events_path).expect("read events after rejection"),
+        events_before
+    );
+    assert_eq!(
+        fs::read(&iteration_path).expect("read iteration after rejection"),
+        iteration_before
+    );
+
+    fs::remove_dir_all(root).expect("remove summary identity fixture");
 }
 
 #[test]
