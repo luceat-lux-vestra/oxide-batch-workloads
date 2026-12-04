@@ -71,6 +71,18 @@ jobs:
           python3 benchmark/test_profile_manifest.py
           python3 benchmark/test_profile_smoke.py
 
+      - name: Qualify optional allocator runtime, feature rejection and native telemetry
+        run: ./ci/validate allocator
+
+      - name: Qualify optional allocator features on declared MSRV
+        shell: bash
+        run: |
+          set -euo pipefail
+          msrv="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["rust-version"])')"
+          [[ "$msrv" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          rustup toolchain install "$msrv" --profile minimal
+          rustup run "$msrv" ./ci/validate allocator-msrv
+
       - name: Start PostgreSQL 18
         run: docker compose up -d --wait --wait-timeout 60
 

@@ -281,7 +281,7 @@ least one `qualified` target.
 
 | Identity | Lifecycle | Wrapper | Target state | Qualification note |
 |---|---|---|---|---|
-| `snmalloc` | `active` / Phase 1 | `snmalloc-rs 0.7.6` | ARM64 Linux: `qualified`; x86_64 Linux: `supported-unverified` | exact published wrapper/sys 0.7.6 is locked; default CMake build is qualified by repository CI and the allocator smoke on ARM64 before any performance claim |
+| `snmalloc` | `active` / Phase 1 | `snmalloc-rs 0.7.6` | ARM64 Linux: `qualified`; x86_64 Linux: `supported-unverified` | exact published wrapper/sys 0.7.6 is locked; default CMake build is qualified by explicit allocator qualification and the allocator smoke on ARM64 before any performance claim |
 | `tcmalloc` | `active` / Phase 1 | `tcmalloc-better 0.1.19` | ARM64 Linux: `qualified`; x86_64 Linux: `supported-unverified` | default 8k-page/extension wrapper build is locked; workload entry points explicitly invoke the wrapper background-action lifecycle before qualification evidence is accepted |
 | `rpmalloc` | `conditional` | `rpmalloc 0.2.2` | ARM64 Linux: `unsupported`; x86_64 Linux: `supported-unverified` | Rust wrapper documents tested support only on x86_64 Windows/macOS/Linux, so it is not an ARM64 campaign candidate without separate wrapper qualification |
 
@@ -504,14 +504,29 @@ It may not:
 
 ## Build-selection smoke
 
-Protected workload CI exercises every registry-qualified active build identity
-for the exact host target against one small deterministic PostgreSQL source. Each variant runs the unchanged paging
-workload and the unchanged independent verifier under a distinct import name.
-The smoke is correctness/build evidence only: its timings are discarded and
-must never enter benchmark comparisons.
+Routine workload CI and declared-MSRV CI use the system allocator only (#419).
+The default smoke still exercises the same deterministic PostgreSQL source,
+paging workload, selected allocator identity, and independent verifier.
+Registry, manifest, producer, retained-evidence and supply-chain checks remain
+in ordinary CI.
 
-CI also rejects enabling both replacement allocators together and checks both
-optional variants under the workload's declared MSRV.
+The existing manual `profile-postgres-postgres-smoke.yml` workflow additionally
+runs `ci/validate allocator` on stable Rust and `ci/validate allocator-msrv`
+on the Cargo.toml-declared MSRV. The former starts a disposable PostgreSQL
+instance, migrates, and exercises every registry-qualified active build
+identity, every qualified replacement-feature pair's expected compiler
+rejection, and every wired native telemetry feature; the latter checks the
+qualified optional and telemetry features. Both fail closed on failed registry
+projection or a missing required proof. They are not benchmark measurements.
+The original release smoke matrix and evidence manifest validation remain.
+
+Review must require successful qualification on the exact candidate for changes
+affecting allocator implementations, feature/dependency/lockfile resolution,
+registry/telemetry selection, or their qualification contract. Record the
+manual workflow run and source identity in the owning PR before merge.
+Ordinary Merge Gate success alone does not establish optional feature
+qualification; this is an additional review obligation, not a new required
+check or scheduled job. Retain accepted historical evidence unchanged.
 
 ## Executable allocator smoke producer
 
@@ -558,8 +573,8 @@ attached, and is not stable-host allocator-selection evidence.
 The manual-only workflow
 `.github/workflows/profile-postgres-postgres-smoke.yml` runs this matrix on the
 repository's ARM64 Ubuntu runner and uploads the bundle for review. Ordinary PR
-CI runs only the dependency-free producer unit tests; it does not perform the
-release smoke matrix.
+CI retains the dependency-free producer unit tests and system/default workload
+proof; it does not perform the optional allocator qualification or release smoke matrix.
 
 ## Manifest schema evolution
 

@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-stage="${1:?usage: ci/validate <ci|msrv>}"
+stage="${1:?usage: ci/validate <ci|msrv|allocator|allocator-msrv>}"
 
 export DATABASE_URL="postgresql://oxide_batch_workload:oxide_batch_workload@localhost:5434/postgres_postgres_workload"
 export POSTGRES_POSTGRES_TEST_DATABASE_URL="$DATABASE_URL"
@@ -621,49 +621,7 @@ run_raw_sqlx_database_checks() {
   hard_crash_recovery_case paging 60 after-commit 300 3 raw_ci_paging_after
 }
 
-run_allocator_variant_smoke() {
-  echo "allocator smoke: target-qualified registry candidates preserve the same paging workload + verifier"
-  cargo run --locked -q -p postgres-postgres -- reset
-  cargo run --locked -q -p postgres-postgres -- seed --rows 127 --seed 266
-
-  local allocator feature import_name left_feature right_feature target
-  local -a cargo_args
-  target="$(rustc -vV | sed -n 's/^host: //p')"
-  [[ -n "$target" ]] || {
-    echo "::error::rustc -vV did not report host target" >&2
-    exit 1
-  }
-
-  while IFS='|' read -r allocator feature; do
-    [[ -n "$allocator" ]] || continue
-    [[ "$feature" == "-" ]] && feature=""
-    import_name="ci_allocator_${allocator}"
-
-    cargo_args=(--locked -q -p postgres-postgres --no-default-features)
-    if [[ -n "$feature" ]]; then
-      cargo_args+=(--features "$feature")
-    fi
-
-    cargo test "${cargo_args[@]}" --lib allocator::tests::selected_allocator_matches_build_feature
-    cargo run "${cargo_args[@]}" -- run --import-name "$import_name" --chunk-size 32 --reader paging --page-size 17
-    cargo run "${cargo_args[@]}" -- verify --import-name "$import_name"
-  done < <(python3 benchmark/allocator_registry.py --active-lines --target "$target")
-
-  while IFS='|' read -r left_feature right_feature; do
-    [[ -n "$left_feature" && -n "$right_feature" ]] || continue
-    if cargo check --locked -p postgres-postgres --no-default-features --features "$left_feature,$right_feature" >/dev/null 2>&1; then
-      echo "::error::allocator features must be mutually exclusive: $left_feature,$right_feature" >&2
-      exit 1
-    fi
-  done < <(python3 benchmark/allocator_registry.py --replacement-pairs-lines --target "$target")
-
-  echo "allocator native telemetry smoke: wired registry features execute their native snapshot API"
-  while IFS='|' read -r allocator feature; do
-    [[ -n "$allocator" && -n "$feature" ]] || continue
-    cargo test --locked -q -p postgres-postgres --no-default-features --features "$feature" \
-      --lib allocator_telemetry::tests::selected_native_snapshot_is_structured
-  done < <(python3 benchmark/allocator_registry.py --telemetry-lines --target "$target")
-}
+source ci/allocator-validation.sh
 
 run_ci_stage() {
   cargo fmt --check --all
@@ -683,6 +641,7 @@ run_ci_stage() {
 
   echo "allocator registry contract tests"
   python3 benchmark/test_allocator_registry.py
+  python3 ci/test-allocator-validation.py
 
   echo "profile manifest contract tests"
   python3 benchmark/test_profile_manifest.py
@@ -748,7 +707,7 @@ run_ci_stage() {
   cargo run --locked -q -p postgres-postgres -- run --import-name ci_smoke_paging --chunk-size 200 --reader paging --page-size 128
   cargo run --locked -q -p postgres-postgres -- verify --import-name ci_smoke_paging
 
-  run_allocator_variant_smoke
+  run_system_allocator_smoke
 
   run_raw_sqlx_database_checks
   run_raw_jdbc_database_checks
@@ -757,27 +716,16 @@ run_ci_stage() {
 }
 
 run_msrv_stage() {
-  # All workspace members declare the same MSRV. The locked workspace build
-  # proves comparison crates cannot silently escape the workload contract.
+  # Ordinary MSRV validates the default workspace, including comparison crates.
+  # Optional allocator feature builds belong to explicit qualification.
   cargo build --locked --workspace --all-targets
+}
 
-  local allocator feature target
-  target="$(rustc -vV | sed -n 's/^host: //p')"
-  [[ -n "$target" ]] || {
-    echo "::error::rustc -vV did not report host target" >&2
-    exit 1
-  }
-
-  while IFS='|' read -r allocator feature; do
-    [[ -n "$allocator" ]] || continue
-    [[ "$feature" == "-" ]] && continue
-    cargo check --locked -p postgres-postgres --no-default-features --features "$feature"
-  done < <(python3 benchmark/allocator_registry.py --active-lines --target "$target")
-
-  while IFS='|' read -r allocator feature; do
-    [[ -n "$allocator" && -n "$feature" ]] || continue
-    cargo check --locked -p postgres-postgres --no-default-features --features "$feature"
-  done < <(python3 benchmark/allocator_registry.py --telemetry-lines --target "$target")
+run_allocator_stage() {
+  trap stop_postgres EXIT
+  start_postgres
+  cargo run --locked -q -p postgres-postgres -- migrate
+  run_allocator_variant_smoke
 }
 
 case "$stage" in
@@ -786,6 +734,12 @@ case "$stage" in
     ;;
   msrv)
     run_msrv_stage
+    ;;
+  allocator)
+    run_allocator_stage
+    ;;
+  allocator-msrv)
+    run_allocator_msrv_stage
     ;;
   *)
     echo "unknown stage: $stage" >&2
