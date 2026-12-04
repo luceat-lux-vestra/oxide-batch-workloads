@@ -242,8 +242,9 @@
     {
       "id": "ruleset.bypass_actors",
       "classification": "required",
-      "readback": "ruleset-api",
-      "expected": []
+      "readback": "manual-readback",
+      "expected": [],
+      "rationale": "Required no-bypass invariant. GitHub Get a repository ruleset API (2022-11-28) returns bypass_actors only to callers with ruleset write access: https://docs.github.com/en/rest/repos/rules?apiVersion=2022-11-28#get-a-repository-ruleset. Actual low-privilege live run 47271158689 omitted the field. Require fresh authorized explicit empty-list readback for merge/acceptance; never infer absence as empty. Validate an explicit returned field if visible, but do not claim continuous monitoring or introduce admin credentials."
     },
     {
       "id": "actions.default_workflow_permissions",
