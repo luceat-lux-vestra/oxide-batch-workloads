@@ -226,9 +226,12 @@ fn failure_and_incomplete_frontiers_block_without_advancing() {
         .record_event(1, "iteration-started", json!({ "mode": "clean" }))
         .expect("record started event");
 
-    let incomplete =
-        reconcile_resume_status(&incomplete_root, &incomplete_campaign, &fixture(&incomplete_root))
-            .expect("reconcile incomplete frontier");
+    let incomplete = reconcile_resume_status(
+        &incomplete_root,
+        &incomplete_campaign,
+        &fixture(&incomplete_root),
+    )
+    .expect("reconcile incomplete frontier");
     assert_eq!(incomplete.state, ResumeState::BlockedIncomplete);
     assert_eq!(incomplete.frontier_sequence, 0);
     assert_eq!(incomplete.blocked_sequence, Some(1));
@@ -286,9 +289,12 @@ fn singleton_event_disagreement_gap_and_duplicate_terminal_fail_closed() {
             json!({ "duplicate": true }),
         )
         .expect("record duplicate success terminal");
-    let duplicate =
-        reconcile_resume_status(&duplicate_root, &duplicate_campaign, &fixture(&duplicate_root))
-            .expect("reconcile duplicate terminal");
+    let duplicate = reconcile_resume_status(
+        &duplicate_root,
+        &duplicate_campaign,
+        &fixture(&duplicate_root),
+    )
+    .expect("reconcile duplicate terminal");
     assert_eq!(duplicate.state, ResumeState::BlockedInconsistentEvidence);
 
     fs::remove_dir_all(disagreement_root).expect("remove disagreement evidence");
@@ -309,9 +315,12 @@ fn malformed_or_conflicting_evidence_fails_closed() {
         b"{}",
     )
     .expect("write malformed failure evidence");
-    let malformed =
-        reconcile_resume_status(&malformed_root, &malformed_campaign, &fixture(&malformed_root))
-            .expect("reconcile malformed evidence");
+    let malformed = reconcile_resume_status(
+        &malformed_root,
+        &malformed_campaign,
+        &fixture(&malformed_root),
+    )
+    .expect("reconcile malformed evidence");
     assert_eq!(malformed.state, ResumeState::BlockedInconsistentEvidence);
 
     let conflict_root = temp_root("conflict");
@@ -350,14 +359,17 @@ fn same_path_same_size_identity_mutation_is_rejected_without_evidence_changes() 
 
     let campaign_dir = store.campaign_dir().to_path_buf();
     let before = snapshot_tree(&campaign_dir);
-    let ready = reconcile_resume_status(&root, &campaign_id, &binary)
-        .expect("reconcile original fixture");
+    let ready =
+        reconcile_resume_status(&root, &campaign_id, &binary).expect("reconcile original fixture");
     assert_eq!(ready.state, ResumeState::Ready);
 
     fs::write(&binary, b"abd").expect("mutate fixture bytes without changing size");
-    assert_eq!(fs::metadata(&binary).expect("stat mutated fixture").len(), 3);
-    let mutated = reconcile_resume_status(&root, &campaign_id, &binary)
-        .expect("reconcile mutated fixture");
+    assert_eq!(
+        fs::metadata(&binary).expect("stat mutated fixture").len(),
+        3
+    );
+    let mutated =
+        reconcile_resume_status(&root, &campaign_id, &binary).expect("reconcile mutated fixture");
     assert_eq!(mutated.state, ResumeState::BlockedInconsistentEvidence);
     assert!(mutated
         .reason
@@ -367,14 +379,14 @@ fn same_path_same_size_identity_mutation_is_rejected_without_evidence_changes() 
     assert_eq!(snapshot_tree(&campaign_dir), before);
 
     fs::remove_file(&binary).expect("remove identity fixture");
-    let missing = reconcile_resume_status(&root, &campaign_id, &binary)
-        .expect("reconcile missing fixture");
+    let missing =
+        reconcile_resume_status(&root, &campaign_id, &binary).expect("reconcile missing fixture");
     assert_eq!(missing.state, ResumeState::BlockedInconsistentEvidence);
     assert_eq!(snapshot_tree(&campaign_dir), before);
 
     fs::write(&binary, b"abc").expect("restore original fixture bytes");
-    let restored = reconcile_resume_status(&root, &campaign_id, &binary)
-        .expect("reconcile restored fixture");
+    let restored =
+        reconcile_resume_status(&root, &campaign_id, &binary).expect("reconcile restored fixture");
     assert_eq!(restored, ready);
     assert_eq!(snapshot_tree(&campaign_dir), before);
 

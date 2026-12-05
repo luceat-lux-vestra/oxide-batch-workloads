@@ -555,7 +555,10 @@ fn summary_rejects_same_path_same_size_identity_mutation_before_publication() {
     let iteration_before = fs::read(&iteration_path).expect("read original iteration");
 
     fs::write(&binary, b"abd").expect("mutate fixture bytes without changing size");
-    assert_eq!(fs::metadata(&binary).expect("stat mutated fixture").len(), 3);
+    assert_eq!(
+        fs::metadata(&binary).expect("stat mutated fixture").len(),
+        3
+    );
     let error = summarize_campaign_with_reconciliation_for_test(
         &binary,
         &root,
