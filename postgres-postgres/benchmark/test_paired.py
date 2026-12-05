@@ -86,6 +86,63 @@ class PairedHarnessTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             paired.parse_verify_report(json.dumps(report), 10)
 
+    def test_recovery_accounting_separates_observations_and_estimates(self):
+        verification = {
+            "source_digest": "a" * 64, "source_rows": 250,
+            "destination_rows": 250, "row_counts_match": True,
+            "expected_digest_sha256": "b" * 64,
+            "actual_digest_sha256": "b" * 64, "digests_match": True,
+            "total_mismatches": 0,
+        }
+        durable = {"committed_rows": 200, "last_customer_id": 200}
+        report = paired.recovery_accounting(
+            rows=250, chunk_size=100, kill_chunk=3,
+            durable_business=durable, verification=verification,
+        )
+        self.assertEqual(report["observed"], {
+            "durable_business_rows": 200, "durable_business_last_customer_id": 200,
+            "final_source_rows": 250, "final_destination_rows": 250,
+            "final_verifier_mismatches": 0,
+        })
+        self.assertEqual(report["scenario_expected"], {
+            "durable_business_rows": 200, "reprocessed_rows": 50,
+        })
+        self.assertEqual(report["not_observed"], {
+            "actual_resume_checkpoint_position": None, "actual_reprocessed_rows": None,
+            "duplicate_processing_attempts": None, "skipped_processing_attempts": None,
+        })
+        for bad in (
+            {"committed_rows": 199, "last_customer_id": 200},
+            {"committed_rows": 200, "last_customer_id": 201},
+        ):
+            with self.assertRaises(RuntimeError):
+                paired.recovery_accounting(
+                    rows=250, chunk_size=100, kill_chunk=3,
+                    durable_business=bad, verification=verification,
+                )
+        for bad in (
+            dict(verification, destination_rows=249),
+            dict(verification, total_mismatches=1),
+            dict(verification, actual_digest_sha256="c" * 64),
+        ):
+            with self.assertRaises(RuntimeError):
+                paired.recovery_accounting(
+                    rows=250, chunk_size=100, kill_chunk=3,
+                    durable_business=durable, verification=bad,
+                )
+        with self.assertRaises(ValueError):
+            paired.recovery_accounting(
+                rows=250, chunk_size=100, kill_chunk=4,
+                durable_business=durable, verification=verification,
+            )
+
+    def test_paired_recovery_uses_shared_accounting(self):
+        source = MODULE_PATH.read_text(encoding="utf-8")
+        self.assertIn('"resume_accounting": recovery_accounting(', source)
+        self.assertIn('"status": "scenario-derived-not-measured"', source)
+        for key in ("duplicate_rows", "skipped_rows", "lost_rows"):
+            self.assertNotIn(f'"{key}": 0', source)
+
     def test_database_url_replaces_only_database_path_and_rejects_unsafe_name(self):
         url = paired.database_url(
             "postgresql://user:pass@localhost:5434/postgres_postgres_workload",
