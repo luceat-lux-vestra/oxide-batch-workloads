@@ -79,7 +79,9 @@ The child emits a PID-bearing semantic marker and waits. The parent sends `SIGKI
 - raw Java/JDBC: continue by starting a new JVM using the durable raw checkpoint;
 - Spring Batch: time public `JobOperator.recover` separately, then restart via the normal public run/restart path in a third JVM.
 
-Recovered processes must have identities distinct from the killed process (and from an operator-recovery process when one exists). Final output must pass the same independent Rust verifier. The report retains the durable resume position, reprocessed rows, and zero duplicate/skipped/lost counts.
+Recovered processes must have identities distinct from the killed process (and from an operator-recovery process when one exists). Final output must pass the same independent Rust verifier.
+
+The schema-v2 report uses the paired harness's shared `resume_accounting`: observed durable business rows and final-state verifier results are distinct from scenario-expected replay and null unobserved attempt/checkpoint counts. The candidate-specific pre-recovery metadata snapshot remains separate; OxideBatch's private metadata is not queried. A committed business prefix is not an independently observed framework resume position. Final-state equality proves neither the number of attempted replays nor zero duplicate/skipped processing attempts. Historical schema-v1 artifacts remain unchanged; their numeric replay/duplicate/skip/loss fields must not be interpreted as measured attempt counts.
 
 Raw Java's before/after-commit crash semantics are additionally protected by `ci/validate-raw-jdbc-crash-recovery`, covering cursor and paging and source mutation fail-closed behavior. This closes the raw-Java hard-death obligation that remained after PR3's Spring-specific recovery work.
 

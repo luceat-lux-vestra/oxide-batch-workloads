@@ -123,6 +123,42 @@ def parse_verify_report(stdout: str, expected_rows: int) -> dict[str, Any]:
     return report
 
 
+def recovery_accounting(
+    *, rows: int, chunk_size: int, kill_chunk: int,
+    durable_business: dict[str, int], verification: dict[str, Any],
+) -> dict[str, Any]:
+    """Separate observations, scenario arithmetic, and unmeasured attempts."""
+    if rows <= 0 or chunk_size <= 0 or kill_chunk <= 0:
+        raise ValueError("invalid recovery scenario")
+    expected_prefix = (kill_chunk - 1) * chunk_size
+    if expected_prefix >= rows:
+        raise ValueError("target crash chunk is outside the input")
+    if durable_business != {
+        "committed_rows": expected_prefix, "last_customer_id": expected_prefix,
+    }:
+        raise RuntimeError("observed durable business prefix differs from scenario")
+    verified = parse_verify_report(json.dumps(verification), rows)
+    return {
+        "observed": {
+            "durable_business_rows": durable_business["committed_rows"],
+            "durable_business_last_customer_id": durable_business["last_customer_id"],
+            "final_source_rows": verified["source_rows"],
+            "final_destination_rows": verified["destination_rows"],
+            "final_verifier_mismatches": verified["total_mismatches"],
+        },
+        "scenario_expected": {
+            "durable_business_rows": expected_prefix,
+            "reprocessed_rows": min(chunk_size, rows - expected_prefix),
+        },
+        "not_observed": {
+            "actual_resume_checkpoint_position": None,
+            "actual_reprocessed_rows": None,
+            "duplicate_processing_attempts": None,
+            "skipped_processing_attempts": None,
+        },
+    }
+
+
 def candidate_order(ordinal: int) -> tuple[str, str]:
     return CANDIDATES if ordinal % 2 == 0 else tuple(reversed(CANDIDATES))
 
@@ -555,7 +591,7 @@ def recovery_sample(
     url = database_url(base_database_url, database)
     kill_chunk = recovery_kill_chunk(rows, chunk_size)
     expected_durable_rows = min(rows, (kill_chunk - 1) * chunk_size)
-    reprocessed_rows = min(chunk_size, rows - expected_durable_rows)
+    expected_reprocessed_rows = min(chunk_size, rows - expected_durable_rows)
     with tempfile.NamedTemporaryFile(prefix=f"pgpg-{candidate}-{mode}-", suffix=".marker", delete=False) as handle:
         marker = Path(handle.name)
     marker.unlink(missing_ok=True)
@@ -626,17 +662,18 @@ def recovery_sample(
             "combined_system_cpu_seconds": combined_system,
             "combined_peak_rss_kib": combined_peak_rss,
             "rows_per_second_combined_active": rows / combined_elapsed,
-            "reprocessed_rows": reprocessed_rows,
-            "duplicate_rows": 0,
-            "skipped_rows": 0,
-            "lost_rows": 0,
+            "resume_accounting": recovery_accounting(
+                rows=rows, chunk_size=chunk_size, kill_chunk=kill_chunk,
+                durable_business=durable, verification=verification,
+            ),
             "final_business_state": final_business,
             "verification": verification,
             "derived_work": {
-                "first_phase_attempted": crash_work,
-                "recovery_phase": resume_work,
+                "status": "scenario-derived-not-measured",
+                "first_phase_expected": crash_work,
+                "recovery_phase_expected": resume_work,
                 "combined_writer_statements": crash_work["writer_statements"] + resume_work["writer_statements"],
-                "combined_bound_parameters": (rows + reprocessed_rows) * COLUMNS_PER_ROW,
+                "combined_bound_parameters": (rows + expected_reprocessed_rows) * COLUMNS_PER_ROW,
             },
             "transaction_counts": {"status": "not-reliably-observed", "commits": None, "rollbacks": None},
         }
@@ -715,7 +752,7 @@ def main() -> int:
     env.setdefault("RUST_LOG", "error")
     template = template_database_name()
     report: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "campaign": "postgres-postgres-raw-vs-oxide-paired",
         "comparison_class": "semantic-parity-minimal-durability",
         "claim_class": "same-host-observational-attribution",
@@ -744,6 +781,7 @@ def main() -> int:
             "Transaction/commit/rollback counts are not reported because no symmetric, non-perturbing observation was available; fields are explicitly null.",
             "GitHub-hosted runner measurements are observational distributions, not merge-blocking performance thresholds.",
             "Recovery timing includes external harness reaction latency between marker observation and SIGKILL; the same mechanism is used for both candidates.",
+            "Recovery attempt counts and actual resumed checkpoint position are not measured; final-state verification does not establish attempt cardinality.",
         ],
         "clean": {},
         "recovery": {},

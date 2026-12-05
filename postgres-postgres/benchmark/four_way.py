@@ -534,9 +534,9 @@ def recovery_sample(candidate: str, *, mode: str, ordinal: int, template: str,
                 "combined_active_work_seconds": combined_active,
                 "rows_per_second_combined_active": args.rows / combined_active,
                 "combined_peak_rss_kib": max(p["max_rss_kib"] for p in phases),
-                "resume_accounting": {"durable_resume_position": durable_rows,
-                    "reprocessed_rows": min(args.chunk_size, args.rows - durable_rows),
-                    "duplicate_rows": 0, "skipped_rows": 0, "lost_rows": 0},
+                "resume_accounting": base.recovery_accounting(
+                    rows=args.rows, chunk_size=args.chunk_size, kill_chunk=kill_chunk,
+                    durable_business=durable_business, verification=verified),
                 "verification": verified, "final_business_state": final_business}
     finally:
         base.compose_db("dropdb", database)
@@ -653,7 +653,7 @@ def main() -> int:
     env = os.environ.copy(); env.setdefault("RUST_LOG", "error")
     template = template_name()
     report: dict[str, Any] = {
-        "schema_version": 1, "campaign": "postgres-postgres-four-way-attribution", "issue": 79,
+        "schema_version": 2, "campaign": "postgres-postgres-four-way-attribution", "issue": 79,
         "comparison_class": "semantic-parity-minimal-durability",
         "claim_class": "same-host-observational-attribution", "performance_threshold": None,
         "canonical_configuration": canonical(args),
@@ -674,7 +674,8 @@ def main() -> int:
             "Application-context bootstrap is not separately isolated.",
             "Cross-language product comparisons do not subtract startup.",
             "Transaction counts are not claimed without symmetric non-perturbing observation.",
-            "Recovery timing includes marker-to-SIGKILL harness reaction latency."],
+            "Recovery timing includes marker-to-SIGKILL harness reaction latency.",
+            "Recovery attempt counts and actual resumed checkpoint position are not measured; candidate-specific metadata snapshots are separate evidence."],
         "clean": {}, "recovery": {}}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     status = 1

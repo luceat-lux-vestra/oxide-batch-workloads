@@ -183,15 +183,18 @@ open transaction, but the chunk has not committed.
 - continuation runs in a new command/process and must pass the independent
   verifier.
 
-The report retains first-phase time, optional operator-recovery time,
-continuation time, combined active processing time, durable position after the
-kill, reprocessed rows, and zero duplicate/skipped/lost counts after successful
-verification.
+The schema-v2 report retains timing, the observed durable business prefix,
+and independent final-state verifier counts/digests. Shared
+`resume_accounting` separates `observed`, `scenario_expected`, and
+`not_observed`. Expected reprocessing is the uncommitted target chunk
+(including a partial final chunk); it is scenario arithmetic, not an observed
+attempt count. The actual resumed checkpoint position, actual reprocessed rows,
+and duplicate/skipped processing attempts are null because this benchmark
+does not measure them. Final-state equality does not prove zero replay attempts.
+Writer-work arithmetic is explicitly scenario-derived, not measured.
 
-The expected reprocessed rows are the uncommitted target chunk. This is not a
-claim that the two implementations have equal metadata/lifecycle work; it is a
-correctness/accounting measure for the deliberately equivalent pre-commit crash
-boundary.
+Historical schema-v1 artifacts remain unchanged; their numeric replay/duplicate/
+skip/loss fields must not be interpreted as independently measured attempts.
 
 ### Report and metrics
 
