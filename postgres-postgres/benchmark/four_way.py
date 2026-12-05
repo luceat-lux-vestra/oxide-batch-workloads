@@ -653,7 +653,7 @@ def main() -> int:
     env = os.environ.copy(); env.setdefault("RUST_LOG", "error")
     template = template_name()
     report: dict[str, Any] = {
-        "schema_version": 2, "campaign": "postgres-postgres-four-way-attribution", "issue": 79,
+        "campaign": "postgres-postgres-four-way-attribution", "issue": 79,
         "comparison_class": "semantic-parity-minimal-durability",
         "claim_class": "same-host-observational-attribution", "performance_threshold": None,
         "canonical_configuration": canonical(args),

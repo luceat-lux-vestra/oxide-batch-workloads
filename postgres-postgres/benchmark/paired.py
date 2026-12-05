@@ -752,7 +752,6 @@ def main() -> int:
     env.setdefault("RUST_LOG", "error")
     template = template_database_name()
     report: dict[str, Any] = {
-        "schema_version": 2,
         "campaign": "postgres-postgres-raw-vs-oxide-paired",
         "comparison_class": "semantic-parity-minimal-durability",
         "claim_class": "same-host-observational-attribution",

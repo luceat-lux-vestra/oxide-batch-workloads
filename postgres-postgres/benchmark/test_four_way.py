@@ -95,9 +95,8 @@ class FourWayHarnessTests(unittest.TestCase):
         recover = source.index("recover = recover_command(candidate, args=args, url=url, name=name, mode=mode)")
         self.assertLess(snapshot, recover)
 
-    def test_four_way_uses_versioned_shared_accounting(self):
+    def test_four_way_uses_shared_accounting(self):
         source = MODULE_PATH.read_text(encoding="utf-8")
-        self.assertIn('"schema_version": 2', source)
         self.assertIn('"resume_accounting": base.recovery_accounting(', source)
         for key in ("duplicate_rows", "skipped_rows", "lost_rows"):
             self.assertNotIn(f'"{key}": 0', source)

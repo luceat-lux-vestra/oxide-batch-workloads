@@ -136,9 +136,8 @@ class PairedHarnessTests(unittest.TestCase):
                 durable_business=durable, verification=verification,
             )
 
-    def test_paired_recovery_uses_versioned_shared_accounting(self):
+    def test_paired_recovery_uses_shared_accounting(self):
         source = MODULE_PATH.read_text(encoding="utf-8")
-        self.assertIn('"schema_version": 2', source)
         self.assertIn('"resume_accounting": recovery_accounting(', source)
         self.assertIn('"status": "scenario-derived-not-measured"', source)
         for key in ("duplicate_rows", "skipped_rows", "lost_rows"):
