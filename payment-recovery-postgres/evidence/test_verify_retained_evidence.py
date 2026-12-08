@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import copy, importlib.util, json, tempfile
 from pathlib import Path
+from unittest.mock import Mock
 
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("verifier",HERE/"verify-retained-evidence.py")
@@ -58,8 +59,21 @@ tampered_effect=copy.deepcopy(clean)
 tampered_effect["side_effects"]["provider_mutation_forward_count"]=2
 assert any("provider mutation cardinality" in x for x in violations_for(tampered_effect))
 
-secret=copy.deepcopy(clean)
-secret["candidate"]["idempotency_key"]="idem-leak"
-assert any("forbidden raw secret field" in x for x in violations_for(secret))
+# Keep a file-backed negative control for the forbidden field itself.
+forbidden_field=copy.deepcopy(clean)
+forbidden_field["candidate"]["idempotency_key"]=None
+assert any("forbidden raw secret field" in x for x in violations_for(forbidden_field))
+
+# Exercise the same JSON parser and validator without writing a synthetic secret.
+# Other negative controls still use real temporary files.
+sensitive_fixture=copy.deepcopy(clean)
+sensitive_fixture["candidate"]["idempotency_key"]="idem-leak"
+artifact=Mock(spec=Path)
+artifact.read_text.return_value=json.dumps(sensitive_fixture)
+violations=[]
+mod.verify_artifact(artifact,{"scenario":"crash-before-replay","failure_point":clean["failure_point"]},violations)
+artifact.read_text.assert_called_once_with()
+assert any("forbidden raw secret field" in x for x in violations)
+assert any("raw replay secret leaked" in x for x in violations)
 
 print("retained evidence negative corruption controls PASS")

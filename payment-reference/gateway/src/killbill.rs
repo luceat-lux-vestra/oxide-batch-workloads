@@ -1120,7 +1120,8 @@ const KILLBILL_FIAT_CURRENCIES: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{hash_map::RandomState, HashMap};
+    use std::hash::{BuildHasher, Hasher};
     use std::sync::{Arc, Mutex};
 
     use axum::extract::{Path, Query, State};
@@ -1509,7 +1510,9 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = client_for(&format!("http://{address}/"));
+        let credentials = TestCredentials::new();
+        let base_url = format!("http://{address}/");
+        let client = client_for(&base_url, &credentials);
         let mutation =
             KillBillMutation::new(1234, "USD", "expected-payment", "expected-operation").unwrap();
         let payment = client
@@ -1534,12 +1537,28 @@ mod tests {
             captured.query.get("paymentMethodId").map(String::as_str),
             Some(PAYMENT_METHOD_ID)
         );
+        // Reqwest owns Basic encoding; the independent request verifies that
+        // our gateway forwards the supplied credentials, not a default value.
+        let expected = reqwest::Client::new()
+            .get(base_url.as_str())
+            .basic_auth(&credentials.username, Some(&credentials.password))
+            .build()
+            .unwrap();
         assert_eq!(
             captured.authorization.as_deref(),
-            Some("Basic YWRtaW46cGFzc3dvcmQ=")
+            expected
+                .headers()
+                .get(reqwest::header::AUTHORIZATION)
+                .map(|value| value.to_str().unwrap())
         );
-        assert_eq!(captured.api_key.as_deref(), Some("bob"));
-        assert_eq!(captured.api_secret.as_deref(), Some("lazar"));
+        assert_eq!(
+            captured.api_key.as_deref(),
+            Some(credentials.api_key.as_str())
+        );
+        assert_eq!(
+            captured.api_secret.as_deref(),
+            Some(credentials.api_secret.as_str())
+        );
         assert_eq!(captured.created_by.as_deref(), Some(CREATED_BY));
         assert_eq!(captured.body["amount"].to_string(), "12.34");
         assert!(captured.body["amount"].is_number());
@@ -1570,7 +1589,9 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
 
-        let client = client_for(&format!("http://{address}/"));
+        let credentials = TestCredentials::new();
+        let base_url = format!("http://{address}/");
+        let client = client_for(&base_url, &credentials);
         let mutation =
             KillBillMutation::new(1234, "USD", "expected-payment", "expected-operation").unwrap();
         let error = client
@@ -1594,7 +1615,8 @@ mod tests {
 
     #[test]
     fn cross_origin_location_is_rejected_before_credentials_can_follow_it() {
-        let client = client_for("http://127.0.0.1:8080/");
+        let credentials = TestCredentials::new();
+        let client = client_for("http://127.0.0.1:8080/", &credentials);
         let error = client
             .resolve_location("https://example.invalid/1.0/kb/payments/1")
             .unwrap_err();
@@ -1642,9 +1664,40 @@ mod tests {
             .map(str::to_owned)
     }
 
-    fn client_for(base_url: &str) -> KillBillClient {
+    struct TestCredentials {
+        username: String,
+        password: String,
+        api_key: String,
+        api_secret: String,
+    }
+
+    impl TestCredentials {
+        fn new() -> Self {
+            // Non-cryptographic, ephemeral identifiers for loopback-only test
+            // fixtures. Never use these as production credentials.
+            fn test_value() -> String {
+                format!("{:016x}", RandomState::new().build_hasher().finish())
+            }
+
+            Self {
+                username: test_value(),
+                password: test_value(),
+                api_key: test_value(),
+                api_secret: test_value(),
+            }
+        }
+    }
+
+    fn client_for(base_url: &str, credentials: &TestCredentials) -> KillBillClient {
         KillBillClient::new(
-            KillBillClientConfig::new(base_url, "admin", "password", "bob", "lazar").unwrap(),
+            KillBillClientConfig::new(
+                base_url,
+                credentials.username.clone(),
+                credentials.password.clone(),
+                credentials.api_key.clone(),
+                credentials.api_secret.clone(),
+            )
+            .unwrap(),
         )
         .unwrap()
     }
