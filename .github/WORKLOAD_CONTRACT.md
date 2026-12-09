@@ -255,8 +255,12 @@ python3 .github/scripts/validate-cargo-locks.py update \
 
 The names above are an example, not a pinned recovery policy. Use the affected
 packages from the current incident. Use `--package name@locked-version` if a
-crate appears at multiple versions in a subject. A selector must match at least
-one canonical workload or fixture and only unambiguous crates.io records.
+crate appears at multiple versions in a subject. Repeat the selector for
+every affected locked version; selecting one version does not imply the others.
+Review the resulting locks against the incident's affected versions, including
+fixtures: the production supply-chain authority scans real workloads only.
+A selector must match at least one canonical workload or fixture and only
+unambiguous crates.io records.
 Reserved projects and first-party framework upgrades are outside this command.
 The command does not change any manifest or schedule another updater.
 
@@ -283,8 +287,14 @@ edit or run Git operations in the checkout. Inspect `git diff` and submit a
 normal reviewed PR; no auto-commit, push, merge, credentials or policy
 exceptions are introduced. The usual exact-HEAD CI/Merge Gate and scheduled
 live audit remain authoritative. If interrupted by an OS/process crash during
-publication, inspect the working tree before retrying; the tool does not claim
-cross-file filesystem transactionality.
+publication, inspect `git status` and `git diff` before retrying. After
+preserving any evidence or intentional changes, restore only confirmed partial
+recovery lockfile changes to HEAD and remove only confirmed leftover
+`.cargo-lock-recovery-*` files. Verify the checkout is clean, and inspect
+`git worktree list` for any abandoned recovery worktree before removing that
+specific worktree. Do not blindly reset unrelated changes or prune other
+worktrees. Retry only after confirming a clean checkout. The tool does not
+claim cross-file filesystem transactionality.
 
 ## Repository-wide supply-chain policy
 

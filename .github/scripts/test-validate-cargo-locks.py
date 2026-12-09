@@ -284,6 +284,43 @@ class TargetedRecoveryTests(unittest.TestCase):
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
         return self.git("rev-parse", "HEAD").strip()
 
+    @unittest.skipUnless(shutil.which("git"), "Git is required")
+    def test_inherited_git_context_cannot_redirect_recovery_or_fixture(self):
+        other = self.root.parent / (self.root.name + "-other")
+        other.mkdir()
+        self.addCleanup(shutil.rmtree, other)
+        cargo_locks.run_checked(["git", "init", "-q"], other)
+        (other / "sentinel").write_text("other repository\n", encoding="utf-8")
+        cargo_locks.run_checked(["git", "add", "."], other)
+        cargo_locks.run_checked(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "commit.gpgsign=false", "commit", "-qm", "other"], other
+        )
+        other_head = cargo_locks.run_checked(["git", "rev-parse", "HEAD"], other)
+        other_index = (other / ".git/index").read_bytes()
+        context = {
+            "GIT_DIR": str(other / ".git"),
+            "GIT_COMMON_DIR": str(other / ".git"),
+            "GIT_WORK_TREE": str(other),
+            "GIT_INDEX_FILE": str(other / ".git/index"),
+            "GIT_OBJECT_DIRECTORY": str(other / ".git/objects"),
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.worktree",
+            "GIT_CONFIG_VALUE_0": str(other),
+            "RECOVERY_FIXTURE_SENTINEL": "preserved",
+        }
+        with mock.patch.dict(os.environ, context):
+            environment = cargo_locks.recovery_environment()
+            self.assertEqual(environment["RECOVERY_FIXTURE_SENTINEL"], "preserved")
+            self.assertFalse((set(context) - {"RECOVERY_FIXTURE_SENTINEL"}) & environment.keys())
+            head = self.init_git()
+            self.assertEqual(cargo_locks.require_clean_checkout(self.root), head)
+            (self.root / "alpha/Cargo.lock").write_text(self.lock_text("serde", "1.0.2"), encoding="utf-8")
+            self.assertEqual(cargo_locks.changed_paths(self.root), {"alpha/Cargo.lock"})
+        self.assertEqual(cargo_locks.run_checked(["git", "rev-parse", "HEAD"], other), other_head)
+        self.assertEqual((other / ".git/index").read_bytes(), other_index)
+        self.assertEqual(cargo_locks.changed_paths(other), set())
+
     def test_grouped_plan_and_missing_selector(self):
         lock = self.root / "alpha/Cargo.lock"
         lock.write_text(self.lock_text("serde", "1.0.1") + self.lock_text("serde_core", "1.0.1").split("\n", 2)[2], encoding="utf-8")
@@ -301,6 +338,7 @@ class TargetedRecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(cargo_locks.CargoLockError, "ambiguous"):
             cargo_locks.update_plan(self.root, self.entries, ["serde"], self.provenance)
         self.assertEqual(cargo_locks.update_plan(self.root, self.entries, ["serde@2.0.1"], self.provenance), {"alpha": ["serde@2.0.1"]})
+        self.assertEqual(cargo_locks.update_plan(self.root, self.entries, ["serde@1.0.1", "serde@2.0.1"], self.provenance), {"alpha": ["serde@1.0.1", "serde@2.0.1"], "beta": ["serde@1.0.1"]})
         lock.write_text(self.lock_text("serde", "1.0.1", "git+file:///fixture"), encoding="utf-8")
         with self.assertRaisesRegex(cargo_locks.CargoLockError, "not a crates.io"):
             cargo_locks.update_plan(self.root, self.entries, ["serde"], self.provenance)
@@ -336,6 +374,20 @@ class TargetedRecoveryTests(unittest.TestCase):
                 cargo_locks.update_subject(self.root, self.entries[0], ["serde@1.0.1"])
             refresh.assert_not_called()
 
+    def test_supply_chain_authority_runs_with_canonical_projection(self):
+        supply = mock.Mock()
+        supply.canonical_real_workloads.return_value = ["alpha", "beta"]
+        with mock.patch.object(cargo_locks, "load_authority", return_value=supply), \
+             mock.patch.object(cargo_locks, "run_checked", return_value="authority passed\n") as run:
+            cargo_locks.verify_supply_chain(self.root)
+            command, cwd = run.call_args.args
+            self.assertEqual(cwd, self.root)
+            self.assertEqual(command[1], str(self.root / ".github/scripts/run-supply-chain-authority.py"))
+            self.assertEqual(json.loads(command[-1]), {"include": [{"name": "alpha"}, {"name": "beta"}]})
+            run.side_effect = cargo_locks.CargoLockError("policy finding")
+            with self.assertRaisesRegex(cargo_locks.CargoLockError, "supply-chain verification failed"):
+                cargo_locks.verify_supply_chain(self.root)
+
     @unittest.skipUnless(shutil.which("git"), "Git is required")
     def test_publish_rejects_dirty_checkout_and_rolls_back_partial_write(self):
         head = self.init_git()
@@ -365,16 +417,7 @@ class TargetedRecoveryTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("git"), "Git is required")
     def test_failed_verification_and_noop_leave_original_checkout_clean(self):
         head = self.init_git()
-        supply = mock.Mock()
-        supply.canonical_real_workloads.return_value = ["alpha", "beta"]
-        supply.run_all.return_value = ["alpha: policy finding"]
         provenance = self.provenance
-        original_loader = cargo_locks.load_authority
-
-        def loader(name):
-            if name == "run-supply-chain-authority":
-                return supply
-            return original_loader(name)
 
         def fake_update(root, entry, selected, **kwargs):
             (root / entry["path"] / "Cargo.lock").write_text(self.lock_text("serde", "1.0.2"), encoding="utf-8")
@@ -382,8 +425,9 @@ class TargetedRecoveryTests(unittest.TestCase):
         with mock.patch.object(cargo_locks.shutil, "which", return_value="/fixture/tool"), \
              mock.patch.object(cargo_locks, "canonical_subjects", return_value=tuple(self.entries)), \
              mock.patch.object(cargo_locks, "check_all"), \
-             mock.patch.object(cargo_locks, "load_authority", side_effect=lambda name: provenance if name == "validate-oxidebatch-provenance" else loader(name)), \
+             mock.patch.object(cargo_locks, "load_authority", return_value=provenance), \
              mock.patch.object(provenance, "validate_repository"), \
+             mock.patch.object(cargo_locks, "verify_supply_chain", side_effect=cargo_locks.CargoLockError("supply-chain verification failed: policy finding")) as verify, \
              mock.patch.object(cargo_locks, "update_subject", side_effect=fake_update) as updater:
             with self.assertRaisesRegex(cargo_locks.CargoLockError, "supply-chain verification failed"):
                 cargo_locks.targeted_update(self.root, ["serde"], [])
@@ -393,7 +437,7 @@ class TargetedRecoveryTests(unittest.TestCase):
                 cargo_locks.targeted_update(self.root, ["serde"], [])
             self.assertEqual(cargo_locks.require_clean_checkout(self.root), head)
             updater.side_effect = fake_update
-            supply.run_all.return_value = []
+            verify.side_effect = None
             cargo_locks.targeted_update(self.root, ["serde"], [])
         self.assertEqual(cargo_locks.changed_paths(self.root), {"alpha/Cargo.lock", "beta/Cargo.lock"})
         self.assertEqual(self.git("rev-parse", "HEAD").strip(), head)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -101,6 +102,7 @@ def check_subject(root: Path, entry: dict, *, cargo_bin: str = "cargo") -> None:
     completed = subprocess.run(
         command,
         cwd=workload_dir,
+        env=recovery_environment(),
         text=True,
         capture_output=True,
         check=False,
@@ -141,6 +143,7 @@ def refresh_subject(root: Path, entry: dict, *, cargo_bin: str = "cargo") -> Non
     completed = subprocess.run(
         command,
         cwd=workload_dir,
+        env=recovery_environment(),
         text=True,
         capture_output=True,
         check=False,
@@ -252,8 +255,41 @@ def verify_update_delta(before: dict, after: dict, selected: list[str], allowed:
     return changes
 
 
+# Git commands (including Cargo's Git children) must resolve the intended
+# checkout from cwd, not an inherited hook/worktree/index context. Preserve
+# normal environment, authentication and user Git configuration files.
+GIT_CONTEXT_VARIABLES = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_QUARANTINE_PATH",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+})
+
+
+def recovery_environment() -> dict[str, str]:
+    return {
+        key: value for key, value in os.environ.items()
+        if key not in GIT_CONTEXT_VARIABLES
+        and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+    }
+
+
 def run_checked(command: list[str], cwd: Path) -> str:
-    result = subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=False)
+    result = subprocess.run(
+        command, cwd=cwd, env=recovery_environment(),
+        text=True, capture_output=True, check=False,
+    )
     if result.returncode:
         raise CargoLockError(f"{' '.join(command)} failed:\n{_diagnostic(result)}")
     return result.stdout
@@ -318,6 +354,23 @@ def publish_locks(root: Path, head: str, originals: dict[str, bytes], replacemen
         raise
 
 
+def verify_supply_chain(root: Path) -> None:
+    # Use the existing authority in an isolated child environment, including
+    # any Cargo/Git subprocesses or nested ecosystem hooks it invokes.
+    supply = load_authority("run-supply-chain-authority")
+    names = supply.canonical_real_workloads(root)
+    payload = json.dumps({"include": [{"name": name} for name in names]})
+    try:
+        output = run_checked(
+            [sys.executable, str(root / ".github/scripts/run-supply-chain-authority.py"),
+             "--root", str(root), "--discover-json", payload],
+            root,
+        )
+    except CargoLockError as exc:
+        raise CargoLockError(f"supply-chain verification failed: {exc}") from exc
+    print(output, end="")
+
+
 def targeted_update(root: Path, selectors: list[str], allowed: list[str], *, cargo_bin: str = "cargo") -> None:
     root = root.resolve()
     for tool in (cargo_bin, "cargo-deny", "git"):
@@ -373,11 +426,7 @@ def targeted_update(root: Path, selectors: list[str], allowed: list[str], *, car
                 provenance.validate_repository(worktree)
             except provenance.ProvenanceError as exc:
                 raise CargoLockError(f"provenance validation failed: {exc}") from exc
-            supply = load_authority("run-supply-chain-authority")
-            names = supply.canonical_real_workloads(worktree)
-            failures = supply.run_all(names, lambda name: supply.sc.run_supply_chain_scan(worktree, name))
-            if failures:
-                raise CargoLockError("supply-chain verification failed:\n" + "\n".join(failures))
+            verify_supply_chain(worktree)
             if changed_paths(worktree) != set(replacements) or any(
                 (worktree / path).read_bytes() != content for path, content in replacements.items()
             ):
