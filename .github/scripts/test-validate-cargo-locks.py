@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
+import json
+import os
 import pathlib
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -248,6 +253,247 @@ class CargoLockAuthorityTests(unittest.TestCase):
         message = str(raised.exception)
         self.assertIn("alpha:", message)
         self.assertIn("beta:", message)
+
+
+class TargetedRecoveryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = pathlib.Path(self.directory.name)
+        self.entries = [{"name": name, "path": name} for name in ("alpha", "beta")]
+        self.provenance = cargo_locks.load_authority("validate-oxidebatch-provenance")
+        self.source = "registry+https://github.com/rust-lang/crates.io-index"
+        for entry in self.entries:
+            path = self.root / entry["path"]
+            path.mkdir()
+            (path / "Cargo.toml").write_text(
+                '[package]\nname = "' + entry["name"] + '"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (path / "Cargo.lock").write_text(self.lock_text("serde", "1.0.1"), encoding="utf-8")
+
+    def lock_text(self, name, version, source=None):
+        return 'version = 4\n\n[[package]]\nname = "' + name + '"\nversion = "' + version + '"\nsource = "' + (source or self.source) + '"\nchecksum = "' + "a" * 64 + '"\n'
+
+    def git(self, *args):
+        return cargo_locks.run_checked(["git", *args], self.root)
+
+    def init_git(self):
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+        return self.git("rev-parse", "HEAD").strip()
+
+    @unittest.skipUnless(shutil.which("git"), "Git is required")
+    def test_inherited_git_context_cannot_redirect_recovery_or_fixture(self):
+        other = self.root.parent / (self.root.name + "-other")
+        other.mkdir()
+        self.addCleanup(shutil.rmtree, other)
+        cargo_locks.run_checked(["git", "init", "-q"], other)
+        (other / "sentinel").write_text("other repository\n", encoding="utf-8")
+        cargo_locks.run_checked(["git", "add", "."], other)
+        cargo_locks.run_checked(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "commit.gpgsign=false", "commit", "-qm", "other"], other
+        )
+        other_head = cargo_locks.run_checked(["git", "rev-parse", "HEAD"], other)
+        other_index = (other / ".git/index").read_bytes()
+        context = {
+            "GIT_DIR": str(other / ".git"),
+            "GIT_COMMON_DIR": str(other / ".git"),
+            "GIT_WORK_TREE": str(other),
+            "GIT_INDEX_FILE": str(other / ".git/index"),
+            "GIT_OBJECT_DIRECTORY": str(other / ".git/objects"),
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.worktree",
+            "GIT_CONFIG_VALUE_0": str(other),
+            "RECOVERY_FIXTURE_SENTINEL": "preserved",
+        }
+        with mock.patch.dict(os.environ, context):
+            environment = cargo_locks.recovery_environment()
+            self.assertEqual(environment["RECOVERY_FIXTURE_SENTINEL"], "preserved")
+            self.assertFalse((set(context) - {"RECOVERY_FIXTURE_SENTINEL"}) & environment.keys())
+            head = self.init_git()
+            self.assertEqual(cargo_locks.require_clean_checkout(self.root), head)
+            (self.root / "alpha/Cargo.lock").write_text(self.lock_text("serde", "1.0.2"), encoding="utf-8")
+            self.assertEqual(cargo_locks.changed_paths(self.root), {"alpha/Cargo.lock"})
+        self.assertEqual(cargo_locks.run_checked(["git", "rev-parse", "HEAD"], other), other_head)
+        self.assertEqual((other / ".git/index").read_bytes(), other_index)
+        self.assertEqual(cargo_locks.changed_paths(other), set())
+
+    def test_grouped_plan_and_missing_selector(self):
+        lock = self.root / "alpha/Cargo.lock"
+        lock.write_text(self.lock_text("serde", "1.0.1") + self.lock_text("serde_core", "1.0.1").split("\n", 2)[2], encoding="utf-8")
+        self.assertEqual(
+            cargo_locks.update_plan(self.root, self.entries, ["serde", "serde_core"], self.provenance),
+            {"alpha": ["serde@1.0.1", "serde_core@1.0.1"], "beta": ["serde@1.0.1"]},
+        )
+        for selectors in (["unknown"], ["serde", "serde"], ["oxide-batch"], ["--recursive"], ["serde", "serde@1.0.1"]):
+            with self.subTest(selectors=selectors), self.assertRaises(cargo_locks.CargoLockError):
+                cargo_locks.update_plan(self.root, self.entries, selectors, self.provenance)
+
+    def test_ambiguous_version_and_nonregistry_source(self):
+        lock = self.root / "alpha/Cargo.lock"
+        lock.write_text(self.lock_text("serde", "1.0.1") + self.lock_text("serde", "2.0.1").split("\n", 2)[2], encoding="utf-8")
+        with self.assertRaisesRegex(cargo_locks.CargoLockError, "ambiguous"):
+            cargo_locks.update_plan(self.root, self.entries, ["serde"], self.provenance)
+        self.assertEqual(cargo_locks.update_plan(self.root, self.entries, ["serde@2.0.1"], self.provenance), {"alpha": ["serde@2.0.1"]})
+        self.assertEqual(cargo_locks.update_plan(self.root, self.entries, ["serde@1.0.1", "serde@2.0.1"], self.provenance), {"alpha": ["serde@1.0.1", "serde@2.0.1"], "beta": ["serde@1.0.1"]})
+        lock.write_text(self.lock_text("serde", "1.0.1", "git+file:///fixture"), encoding="utf-8")
+        with self.assertRaisesRegex(cargo_locks.CargoLockError, "not a crates.io"):
+            cargo_locks.update_plan(self.root, self.entries, ["serde"], self.provenance)
+
+    def test_delta_requires_explicit_scope_and_protects_identity(self):
+        old = ("serde", "1.0.1", self.source)
+        new = ("serde", "1.0.2", self.source)
+        extra = ("serde_core", "1.0.2", self.source)
+        first = ("oxide-batch", "0.7.0", self.source)
+        other = ("serde", "2.0.1", self.source)
+        before = {old: {"checksum": "old"}, first: {"checksum": "fixed"}, other: {"checksum": "other"}}
+        after = {new: {"checksum": "new"}, first: before[first], other: before[other], extra: {"checksum": "extra"}}
+        verify = lambda a, allowed: cargo_locks.verify_update_delta(before, a, ["serde@1.0.1"], allowed, self.provenance)
+        with self.assertRaisesRegex(cargo_locks.CargoLockError, "unexpected lock record"):
+            verify(after, set())
+        self.assertEqual(len(verify(after, {"serde_core"})), 3)
+        self.assertEqual(verify(before, set()), [])
+        with self.assertRaisesRegex(cargo_locks.CargoLockError, "first-party"):
+            verify({**after, first: {"checksum": "different"}}, {"serde_core", "oxide-batch"})
+        with self.assertRaisesRegex(cargo_locks.CargoLockError, "checksum changed"):
+            verify({**before, old: {"checksum": "different"}}, set())
+        with self.assertRaisesRegex(cargo_locks.CargoLockError, "unselected locked version"):
+            verify({k: v for k, v in after.items() if k != other}, {"serde_core"})
+
+    def test_targeted_cargo_command_and_resolver_failure(self):
+        with mock.patch.object(cargo_locks, "run_checked", return_value="") as run, mock.patch.object(cargo_locks, "refresh_subject") as refresh:
+            cargo_locks.update_subject(self.root, self.entries[0], ["serde@1.0.1", "serde_core@1.0.1"])
+            self.assertEqual(run.call_args.args[0][-4:], ["-p", "serde@1.0.1", "-p", "serde_core@1.0.1"])
+            refresh.assert_called_once()
+            run.side_effect = cargo_locks.CargoLockError("resolver failed")
+            refresh.reset_mock()
+            with self.assertRaisesRegex(cargo_locks.CargoLockError, "resolver failed"):
+                cargo_locks.update_subject(self.root, self.entries[0], ["serde@1.0.1"])
+            refresh.assert_not_called()
+
+    def test_supply_chain_authority_runs_with_canonical_projection(self):
+        supply = mock.Mock()
+        supply.canonical_real_workloads.return_value = ["alpha", "beta"]
+        with mock.patch.object(cargo_locks, "load_authority", return_value=supply), \
+             mock.patch.object(cargo_locks, "run_checked", return_value="authority passed\n") as run:
+            cargo_locks.verify_supply_chain(self.root)
+            command, cwd = run.call_args.args
+            self.assertEqual(cwd, self.root)
+            self.assertEqual(command[1], str(self.root / ".github/scripts/run-supply-chain-authority.py"))
+            self.assertEqual(json.loads(command[-1]), {"include": [{"name": "alpha"}, {"name": "beta"}]})
+            run.side_effect = cargo_locks.CargoLockError("policy finding")
+            with self.assertRaisesRegex(cargo_locks.CargoLockError, "supply-chain verification failed"):
+                cargo_locks.verify_supply_chain(self.root)
+
+    @unittest.skipUnless(shutil.which("git"), "Git is required")
+    def test_publish_rejects_dirty_checkout_and_rolls_back_partial_write(self):
+        head = self.init_git()
+        originals = {f"{entry['path']}/Cargo.lock": (self.root / entry["path"] / "Cargo.lock").read_bytes() for entry in self.entries}
+        replacements = {path: self.lock_text("serde", "1.0.2").encode() for path in originals}
+        dirty = self.root / "untracked"
+        dirty.touch()
+        with self.assertRaisesRegex(cargo_locks.CargoLockError, "clean checkout"):
+            cargo_locks.publish_locks(self.root, head, originals, replacements)
+        dirty.unlink()
+        actual = cargo_locks.atomic_bytes
+        calls = 0
+
+        def fail_second(path, content):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("fixture write failure")
+            actual(path, content)
+
+        with mock.patch.object(cargo_locks, "atomic_bytes", side_effect=fail_second):
+            with self.assertRaisesRegex(OSError, "fixture write failure"):
+                cargo_locks.publish_locks(self.root, head, originals, replacements)
+        self.assertEqual(cargo_locks.changed_paths(self.root), set())
+        self.assertEqual({path: (self.root / path).read_bytes() for path in originals}, originals)
+
+    @unittest.skipUnless(shutil.which("git"), "Git is required")
+    def test_failed_verification_and_noop_leave_original_checkout_clean(self):
+        head = self.init_git()
+        provenance = self.provenance
+
+        def fake_update(root, entry, selected, **kwargs):
+            (root / entry["path"] / "Cargo.lock").write_text(self.lock_text("serde", "1.0.2"), encoding="utf-8")
+
+        with mock.patch.object(cargo_locks.shutil, "which", return_value="/fixture/tool"), \
+             mock.patch.object(cargo_locks, "canonical_subjects", return_value=tuple(self.entries)), \
+             mock.patch.object(cargo_locks, "check_all"), \
+             mock.patch.object(cargo_locks, "load_authority", return_value=provenance), \
+             mock.patch.object(provenance, "validate_repository"), \
+             mock.patch.object(cargo_locks, "verify_supply_chain", side_effect=cargo_locks.CargoLockError("supply-chain verification failed: policy finding")) as verify, \
+             mock.patch.object(cargo_locks, "update_subject", side_effect=fake_update) as updater:
+            with self.assertRaisesRegex(cargo_locks.CargoLockError, "supply-chain verification failed"):
+                cargo_locks.targeted_update(self.root, ["serde"], [])
+            self.assertEqual(cargo_locks.require_clean_checkout(self.root), head)
+            updater.side_effect = lambda *args, **kwargs: None
+            with self.assertRaisesRegex(cargo_locks.CargoLockError, "no lockfile changes"):
+                cargo_locks.targeted_update(self.root, ["serde"], [])
+            self.assertEqual(cargo_locks.require_clean_checkout(self.root), head)
+            updater.side_effect = fake_update
+            verify.side_effect = None
+            cargo_locks.targeted_update(self.root, ["serde"], [])
+        self.assertEqual(cargo_locks.changed_paths(self.root), {"alpha/Cargo.lock", "beta/Cargo.lock"})
+        self.assertEqual(self.git("rev-parse", "HEAD").strip(), head)
+
+    @unittest.skipUnless(shutil.which("cargo"), "real Cargo is required")
+    def test_real_offline_targeted_registry_resolution(self):
+        registry = self.root / "local-registry"
+        index = registry / "index"
+        index.mkdir(parents=True)
+        (index / "config.json").write_text(json.dumps({"dl": "https://example.invalid/{crate}/{version}/download"}), encoding="utf-8")
+        project = self.root / "alpha"
+        (project / "src").mkdir()
+        (project / "src/lib.rs").write_text("pub fn fixture() {}\n", encoding="utf-8")
+        (project / "Cargo.toml").write_text(
+            '[package]\nname = "alpha"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nfixture-a = "1"\nfixture-b = "1"\nfixture-c = "1"\n',
+            encoding="utf-8",
+        )
+        home = self.root / "cargo-home"
+        home.mkdir()
+        (home / "config.toml").write_text(
+            '[source.crates-io]\nreplace-with = "fixture"\n[source.fixture]\nlocal-registry = ' + json.dumps(str(registry)) + "\n",
+            encoding="utf-8",
+        )
+
+        def add_crate(name, version):
+            archive = registry / f"{name}-{version}.crate"
+            with tarfile.open(archive, "w:gz") as tar:
+                for filename, content in {
+                    "Cargo.toml": f'[package]\nname = "{name}"\nversion = "{version}"\nedition = "2021"\n',
+                    "src/lib.rs": "pub fn fixture() {}\n",
+                }.items():
+                    payload = content.encode()
+                    member = tarfile.TarInfo(f"{name}-{version}/{filename}")
+                    member.size = len(payload)
+                    tar.addfile(member, io.BytesIO(payload))
+            entry = {"name": name, "vers": version, "deps": [], "cksum": hashlib.sha256(archive.read_bytes()).hexdigest(), "features": {}, "yanked": False}
+            path = index / name[:2] / name[2:4] / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(entry) + "\n")
+
+        for name in ("fixture-a", "fixture-b", "fixture-c"):
+            add_crate(name, "1.0.0")
+        (project / "Cargo.lock").unlink()
+        with mock.patch.dict(os.environ, {"CARGO_HOME": str(home), "CARGO_NET_OFFLINE": "true"}):
+            cargo_locks.run_checked(["cargo", "generate-lockfile"], project)
+            before = cargo_locks.lock_records(project / "Cargo.lock")
+            for name in ("fixture-a", "fixture-b", "fixture-c"):
+                add_crate(name, "1.0.1")
+            plan = cargo_locks.update_plan(self.root, self.entries[:1], ["fixture-a", "fixture-b"], self.provenance)
+            cargo_locks.update_subject(self.root, self.entries[0], plan["alpha"])
+            after = cargo_locks.lock_records(project / "Cargo.lock")
+        self.assertEqual(len(cargo_locks.verify_update_delta(before, after, plan["alpha"], set(), self.provenance)), 4)
+        self.assertIn(("fixture-a", "1.0.1", self.source), after)
+        self.assertIn(("fixture-b", "1.0.1", self.source), after)
+        self.assertIn(("fixture-c", "1.0.0", self.source), after)
 
 
 if __name__ == "__main__":
