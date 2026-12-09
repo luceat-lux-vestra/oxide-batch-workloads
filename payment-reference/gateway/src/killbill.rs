@@ -1121,7 +1121,7 @@ const KILLBILL_FIAT_CURRENCIES: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use std::collections::{hash_map::RandomState, HashMap};
-    use std::hash::{BuildHasher, Hasher};
+    use std::hash::BuildHasher;
     use std::sync::{Arc, Mutex};
 
     use axum::extract::{Path, Query, State};
@@ -1676,7 +1676,7 @@ mod tests {
             // Non-cryptographic, ephemeral identifiers for loopback-only test
             // fixtures. Never use these as production credentials.
             fn test_value() -> String {
-                format!("{:016x}", RandomState::new().build_hasher().finish())
+                format!("{:016x}", RandomState::new().hash_one(()))
             }
 
             Self {

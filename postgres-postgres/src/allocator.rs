@@ -76,66 +76,21 @@ pub fn initialize_selected_allocator() -> Option<std::thread::JoinHandle<()>> {
 }
 
 /// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(all(
-    feature = "allocator-jemalloc",
-    not(any(
-        feature = "allocator-mimalloc",
-        feature = "allocator-snmalloc",
-        feature = "allocator-tcmalloc"
-    ))
-))]
+/// The compile-time assertion above guarantees at most one selected feature.
+/// Keep a single definition so invalid pairs fail at that assertion rather
+/// than at name resolution before const evaluation can report the diagnostic.
 pub const fn selected_allocator() -> &'static str {
-    "jemalloc"
-}
-
-/// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(all(
-    feature = "allocator-mimalloc",
-    not(any(
-        feature = "allocator-jemalloc",
-        feature = "allocator-snmalloc",
-        feature = "allocator-tcmalloc"
-    ))
-))]
-pub const fn selected_allocator() -> &'static str {
-    "mimalloc"
-}
-
-/// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(all(
-    feature = "allocator-snmalloc",
-    not(any(
-        feature = "allocator-jemalloc",
-        feature = "allocator-mimalloc",
-        feature = "allocator-tcmalloc"
-    ))
-))]
-pub const fn selected_allocator() -> &'static str {
-    "snmalloc"
-}
-
-/// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(all(
-    feature = "allocator-tcmalloc",
-    not(any(
-        feature = "allocator-jemalloc",
-        feature = "allocator-mimalloc",
-        feature = "allocator-snmalloc"
-    ))
-))]
-pub const fn selected_allocator() -> &'static str {
-    "tcmalloc"
-}
-
-/// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(not(any(
-    feature = "allocator-jemalloc",
-    feature = "allocator-mimalloc",
-    feature = "allocator-snmalloc",
-    feature = "allocator-tcmalloc"
-)))]
-pub const fn selected_allocator() -> &'static str {
-    "system"
+    if cfg!(feature = "allocator-jemalloc") {
+        "jemalloc"
+    } else if cfg!(feature = "allocator-mimalloc") {
+        "mimalloc"
+    } else if cfg!(feature = "allocator-snmalloc") {
+        "snmalloc"
+    } else if cfg!(feature = "allocator-tcmalloc") {
+        "tcmalloc"
+    } else {
+        "system"
+    }
 }
 
 #[cfg(test)]
