@@ -4,18 +4,18 @@
 //! Alternative allocators are opt-in Cargo features so normal workload
 //! semantics and ordinary CI remain unchanged.
 
-#[cfg(all(feature = "allocator-jemalloc", feature = "allocator-mimalloc"))]
-compile_error!("allocator-jemalloc and allocator-mimalloc are mutually exclusive");
-#[cfg(all(feature = "allocator-jemalloc", feature = "allocator-snmalloc"))]
-compile_error!("allocator-jemalloc and allocator-snmalloc are mutually exclusive");
-#[cfg(all(feature = "allocator-jemalloc", feature = "allocator-tcmalloc"))]
-compile_error!("allocator-jemalloc and allocator-tcmalloc are mutually exclusive");
-#[cfg(all(feature = "allocator-mimalloc", feature = "allocator-snmalloc"))]
-compile_error!("allocator-mimalloc and allocator-snmalloc are mutually exclusive");
-#[cfg(all(feature = "allocator-mimalloc", feature = "allocator-tcmalloc"))]
-compile_error!("allocator-mimalloc and allocator-tcmalloc are mutually exclusive");
-#[cfg(all(feature = "allocator-snmalloc", feature = "allocator-tcmalloc"))]
-compile_error!("allocator-snmalloc and allocator-tcmalloc are mutually exclusive");
+// Cargo features are additive, but these allocator implementations are not.
+// Const evaluation rejects every invalid combination in a real Rust build,
+// without treating intentionally unreachable compile_error! macros as
+// extractor failures when a static analyzer explores multiple feature sets.
+const _: () = assert!(
+    (cfg!(feature = "allocator-jemalloc") as u8
+        + cfg!(feature = "allocator-mimalloc") as u8
+        + cfg!(feature = "allocator-snmalloc") as u8
+        + cfg!(feature = "allocator-tcmalloc") as u8)
+        <= 1,
+    "allocator features are mutually exclusive"
+);
 
 #[cfg(all(
     feature = "allocator-jemalloc",
@@ -76,66 +76,21 @@ pub fn initialize_selected_allocator() -> Option<std::thread::JoinHandle<()>> {
 }
 
 /// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(all(
-    feature = "allocator-jemalloc",
-    not(any(
-        feature = "allocator-mimalloc",
-        feature = "allocator-snmalloc",
-        feature = "allocator-tcmalloc"
-    ))
-))]
+/// The compile-time assertion above guarantees at most one selected feature.
+/// Keep a single definition so invalid pairs fail at that assertion rather
+/// than at name resolution before const evaluation can report the diagnostic.
 pub const fn selected_allocator() -> &'static str {
-    "jemalloc"
-}
-
-/// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(all(
-    feature = "allocator-mimalloc",
-    not(any(
-        feature = "allocator-jemalloc",
-        feature = "allocator-snmalloc",
-        feature = "allocator-tcmalloc"
-    ))
-))]
-pub const fn selected_allocator() -> &'static str {
-    "mimalloc"
-}
-
-/// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(all(
-    feature = "allocator-snmalloc",
-    not(any(
-        feature = "allocator-jemalloc",
-        feature = "allocator-mimalloc",
-        feature = "allocator-tcmalloc"
-    ))
-))]
-pub const fn selected_allocator() -> &'static str {
-    "snmalloc"
-}
-
-/// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(all(
-    feature = "allocator-tcmalloc",
-    not(any(
-        feature = "allocator-jemalloc",
-        feature = "allocator-mimalloc",
-        feature = "allocator-snmalloc"
-    ))
-))]
-pub const fn selected_allocator() -> &'static str {
-    "tcmalloc"
-}
-
-/// Stable identity recorded by allocator-specific smoke and later evidence.
-#[cfg(not(any(
-    feature = "allocator-jemalloc",
-    feature = "allocator-mimalloc",
-    feature = "allocator-snmalloc",
-    feature = "allocator-tcmalloc"
-)))]
-pub const fn selected_allocator() -> &'static str {
-    "system"
+    if cfg!(feature = "allocator-jemalloc") {
+        "jemalloc"
+    } else if cfg!(feature = "allocator-mimalloc") {
+        "mimalloc"
+    } else if cfg!(feature = "allocator-snmalloc") {
+        "snmalloc"
+    } else if cfg!(feature = "allocator-tcmalloc") {
+        "tcmalloc"
+    } else {
+        "system"
+    }
 }
 
 #[cfg(test)]
