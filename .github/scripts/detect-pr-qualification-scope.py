@@ -90,6 +90,8 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
         ".github/scripts/trusted-codeql-runtime-validation.py",
         ".github/scripts/test-hardening-drift-audit.py",
         ".github/scripts/test-cache-producer-guards.py",
+        ".github/scripts/compiler_cache_retention.py",
+        ".github/scripts/test-compiler-cache-retention.py",
         ".github/scripts/test-scheduled-supply-chain-audit.py",
         ".github/scripts/test-repository-settings-policy.py",
         ".github/scripts/test-reconcile-labels.py",
