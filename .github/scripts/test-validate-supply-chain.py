@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
+"""Deterministic validator tests; live repository scans belong to the CI authority."""
 
 import importlib.util
 import contextlib
 import io
 import json
-import shutil
 import stat
 import tempfile
 import unittest
@@ -16,7 +16,6 @@ assert SPEC and SPEC.loader
 sc = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sc)
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 DECLARED_MSRV = {"declared": True}
 NO_MSRV = {"declared": False, "policy_reason": "fixture: no MSRV policy"}
 
@@ -402,16 +401,6 @@ class RunSupplyChainScanTests(RegistryFixtureTestCase):
         fake_bin = self.install_fake_cargo_deny(0)
         with self.assertRaisesRegex(sc.SupplyChainError, "registered as a fixture"):
             sc.run_supply_chain_scan(self.root, "beta", cargo_deny_bin=str(fake_bin))
-
-
-@unittest.skipUnless(shutil.which("cargo-deny"), "cargo-deny is not installed in this environment")
-class RealCargoDenyAgainstRealRepositoryTests(unittest.TestCase):
-    def test_every_registered_real_workload_passes_production_policy(self) -> None:
-        registry = json.loads((REPO_ROOT / "workloads.json").read_text(encoding="utf-8"))
-        for entry in registry["workloads"]:
-            with self.subTest(workload=entry["name"]):
-                exit_code = sc.run_supply_chain_scan(REPO_ROOT, entry["name"])
-                self.assertEqual(exit_code, 0, f"{entry['name']} failed the production supply-chain policy")
 
 
 if __name__ == "__main__":

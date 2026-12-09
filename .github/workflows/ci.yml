@@ -266,10 +266,6 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
         run: python3 .github/scripts/validate-cargo-locks.py check
 
-      - name: Test consolidated supply-chain authority
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        run: python3 .github/scripts/test-run-supply-chain-authority.py
-
       - name: Discover workload fan-out matrix
         id: discover
         run: |
@@ -287,22 +283,6 @@ jobs:
         run: |
           matrix=$(python3 .github/scripts/discover-supply-chain-workloads.py)
           echo "workloads=$matrix" >> "$GITHUB_OUTPUT"
-
-      - name: Install maintained cargo-deny
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: cargo-deny
-          checksum: true
-          fallback: none
-
-      - name: Test supply-chain validator
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        run: python3 .github/scripts/test-validate-supply-chain.py
-
-      - name: Test supply-chain policy fixtures
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        run: python3 .github/scripts/test-supply-chain-policy.py
 
   # Fans out over every registered workload and invokes its own `ci/validate
   # ci` contract. Knows nothing about what that contract does.
@@ -685,6 +665,8 @@ jobs:
   # only real workloads; this single runner independently cross-checks that
   # projection against the canonical registry before validating every workload.
   # dependency-review remains a separate diff-scoped authority.
+  # Sole live PR supply-chain authority. Keep policy tests and real scans here
+  # so advisory/yank failures cannot suppress independent functional shards.
   supply-chain:
     name: supply-chain
     needs: discover
@@ -703,6 +685,21 @@ jobs:
           tool: cargo-deny
           checksum: true
           fallback: none
+
+      - name: Require supply-chain test tools
+        run: |
+          command -v cargo
+          command -v cargo-deny
+          command -v git
+
+      - name: Test supply-chain validator
+        run: python3 .github/scripts/test-validate-supply-chain.py
+
+      - name: Test consolidated supply-chain authority and CI isolation
+        run: python3 .github/scripts/test-run-supply-chain-authority.py
+
+      - name: Test supply-chain policy fixtures
+        run: python3 .github/scripts/test-supply-chain-policy.py
 
       - name: Validate every registered real workload
         env:
