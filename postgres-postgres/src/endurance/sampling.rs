@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
+use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
@@ -73,8 +74,9 @@ pub trait ResourceProbe: Send + Sync {
     fn process(&self, pid: u32, role: &str) -> Result<ProcessObservation>;
     fn filesystem(&self, path: &Path) -> Result<FilesystemObservation>;
 
-    fn before_sample(&self, _kind: &'static str) -> Result<()> {
-        Ok(())
+    /// Allow asynchronous coordination before collecting an observation.
+    fn before_sample(&self, _kind: &'static str) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async { Ok(()) })
     }
 }
 
@@ -678,7 +680,7 @@ async fn collect_sample(
     kind: &'static str,
     process: Option<ProcessObservation>,
 ) -> Result<()> {
-    context.probe.before_sample(kind)?;
+    context.probe.before_sample(kind).await?;
     let postgres = observe_postgres(pool).await?;
     let oxide_batch = observe_metadata(pool).await?;
     let filesystem = context.probe.filesystem(&context.evidence_path)?;
@@ -1164,7 +1166,6 @@ Swap:                  4 kB
 mod sampler_coordination_tests {
     use super::*;
     use std::future::{poll_fn, Future};
-    use std::sync::mpsc;
     use std::task::Poll;
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -1172,7 +1173,7 @@ mod sampler_coordination_tests {
 
     struct FailingEarlierBoundaryProbe {
         entered: Mutex<Option<oneshot::Sender<()>>>,
-        release: Mutex<mpsc::Receiver<()>>,
+        release: Mutex<Option<oneshot::Receiver<()>>>,
     }
 
     impl ResourceProbe for FailingEarlierBoundaryProbe {
@@ -1184,32 +1185,39 @@ mod sampler_coordination_tests {
             bail!("unexpected filesystem observation in boundary failure test")
         }
 
-        fn before_sample(&self, kind: &'static str) -> Result<()> {
-            anyhow::ensure!(kind == "terminal-success", "unexpected boundary {kind}");
-            self.entered
-                .lock()
-                .expect("lock entered sender")
-                .take()
-                .expect("earlier boundary entered once")
-                .send(())
-                .map_err(|_| anyhow!("boundary test controller dropped"))?;
-            self.release
-                .lock()
-                .expect("lock release receiver")
-                .recv_timeout(TEST_TIMEOUT)
-                .context("wait for queued acknowledgement")?;
-            bail!("{INJECTED_FAILURE}")
+        fn before_sample(&self, kind: &'static str) -> BoxFuture<'_, Result<()>> {
+            Box::pin(async move {
+                anyhow::ensure!(kind == "terminal-success", "unexpected boundary {kind}");
+                let release = self
+                    .release
+                    .lock()
+                    .expect("lock release receiver")
+                    .take()
+                    .expect("earlier collection released once");
+                self.entered
+                    .lock()
+                    .expect("lock entered sender")
+                    .take()
+                    .expect("earlier boundary entered once")
+                    .send(())
+                    .map_err(|_| anyhow!("boundary test controller dropped"))?;
+                tokio::time::timeout(TEST_TIMEOUT, release)
+                    .await
+                    .context("wait for queued acknowledgement")?
+                    .context("queued acknowledgement controller dropped")?;
+                bail!("{INJECTED_FAILURE}")
+            })
         }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[tokio::test]
     async fn earlier_collection_failure_drops_still_queued_acknowledgement() {
         let (entered_tx, entered_rx) = oneshot::channel();
-        let (release_tx, release_rx) = mpsc::channel();
+        let (release_tx, release_rx) = oneshot::channel();
         let state = Arc::new(Mutex::new(SamplerState::default()));
         let probe = Arc::new(FailingEarlierBoundaryProbe {
             entered: Mutex::new(Some(entered_tx)),
-            release: Mutex::new(release_rx),
+            release: Mutex::new(Some(release_rx)),
         });
         let observer = SamplingObserver::new(state.clone(), probe.clone(), EnduranceFailure::Clean);
         observer

@@ -4,10 +4,11 @@ mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+use futures_util::future::BoxFuture;
 use postgres_postgres::endurance::sampling::{
     execute_sampled_recorded_iteration_with_options, FilesystemObservation, LinuxResourceProbe,
     ProcessObservation, ResourceProbe, SampledIterationOptions,
@@ -15,7 +16,7 @@ use postgres_postgres::endurance::sampling::{
 use postgres_postgres::endurance::CANONICAL_SEED;
 use serde_json::Value;
 use support::SeedOptions;
-use tokio::sync::Notify;
+use tokio::sync::{oneshot, Notify};
 use tokio::time::{sleep, timeout, Instant};
 
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(10);
@@ -43,7 +44,7 @@ fn read_samples(path: &Path) -> Vec<Value> {
 struct DelayedQuiescenceStartProbe {
     inner: LinuxResourceProbe,
     entered: Arc<Notify>,
-    release: Mutex<mpsc::Receiver<()>>,
+    release: Mutex<Option<oneshot::Receiver<()>>>,
 }
 
 impl ResourceProbe for DelayedQuiescenceStartProbe {
@@ -55,16 +56,23 @@ impl ResourceProbe for DelayedQuiescenceStartProbe {
         self.inner.filesystem(path)
     }
 
-    fn before_sample(&self, kind: &'static str) -> Result<()> {
-        if kind == "quiescence-start" {
-            self.entered.notify_one();
-            self.release
-                .lock()
-                .expect("lock delayed collection receiver")
-                .recv_timeout(TEST_TIMEOUT)
-                .map_err(|error| anyhow::anyhow!("wait for collection release: {error}"))?;
-        }
-        Ok(())
+    fn before_sample(&self, kind: &'static str) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            if kind == "quiescence-start" {
+                let release = self
+                    .release
+                    .lock()
+                    .expect("lock delayed collection receiver")
+                    .take()
+                    .expect("quiescence-start collected once");
+                self.entered.notify_one();
+                timeout(TEST_TIMEOUT, release)
+                    .await
+                    .context("wait for collection release")?
+                    .context("collection controller dropped")?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -81,15 +89,17 @@ impl ResourceProbe for FailingQuiescenceStartProbe {
         self.inner.filesystem(path)
     }
 
-    fn before_sample(&self, kind: &'static str) -> Result<()> {
-        if kind == "quiescence-start" {
-            anyhow::bail!("injected quiescence-start collection failure");
-        }
-        Ok(())
+    fn before_sample(&self, kind: &'static str) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            if kind == "quiescence-start" {
+                anyhow::bail!("injected quiescence-start collection failure");
+            }
+            Ok(())
+        })
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn quiescence_clock_starts_after_persisted_start_sample() {
     support::migrate();
     support::reset();
@@ -102,11 +112,11 @@ async fn quiescence_clock_starts_after_persisted_start_sample() {
     let campaign_id = format!("quiescenceack{}", support::nonce());
     let database_url = support::database_url();
     let entered = Arc::new(Notify::new());
-    let (release_tx, release_rx) = mpsc::channel();
+    let (release_tx, release_rx) = oneshot::channel();
     let probe = Arc::new(DelayedQuiescenceStartProbe {
         inner: LinuxResourceProbe,
         entered: entered.clone(),
-        release: Mutex::new(release_rx),
+        release: Mutex::new(Some(release_rx)),
     });
 
     let binary = workload_binary();
@@ -185,7 +195,7 @@ async fn quiescence_clock_starts_after_persisted_start_sample() {
     fs::remove_dir_all(&root).expect("remove delayed quiescence evidence");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn quiescence_collection_failure_releases_waiter_and_preserves_root_cause() {
     support::migrate();
     support::reset();
