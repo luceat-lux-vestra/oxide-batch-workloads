@@ -49,16 +49,17 @@ class AllocatorScopeTests(unittest.TestCase):
     def test_explicit_qualification_covers_registry_and_native_telemetry(self):
         result = self.invoke("run_allocator_variant_smoke")
         self.assertEqual(result.returncode, 0, result.stderr)
-        for identity in ("system", "jemalloc", "mimalloc", "snmalloc", "tcmalloc"):
+        for identity in ("system", "jemalloc", "mimalloc", "snmalloc"):
             self.assertIn("run --import-name ci_allocator_" + identity, result.stdout)
             self.assertIn("verify --import-name ci_allocator_" + identity, result.stdout)
         self.assertNotIn("ci_allocator_rpmalloc", result.stdout)
+        self.assertNotIn("ci_allocator_tcmalloc", result.stdout)
         self.assertEqual(result.stdout.count("selected_native_snapshot_is_structured"), 3)
 
     def test_msrv_qualification_checks_only_optional_and_telemetry_features(self):
         result = self.invoke("run_allocator_msrv_stage")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.count("cargo check "), 7)
+        self.assertEqual(result.stdout.count("cargo check "), 6)
         self.assertNotIn("cargo run ", result.stdout)
         self.assertNotIn("rpmalloc", result.stdout)
 

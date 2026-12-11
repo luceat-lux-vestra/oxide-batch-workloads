@@ -454,7 +454,7 @@ def run_campaign(args: argparse.Namespace) -> dict[str, Any]:
             "phase-boundary process samples do not replace Phase 4 peak-memory measurements",
             "Phase 5A owns per-iteration independent semantic verification; this lane requires successful jobs and exact projection cardinality",
             "allocator-native payloads retain native semantics and are not normalized into one fragmentation score",
-            "system and tcmalloc remain explicitly not-wired for native numeric telemetry",
+            "system remains explicitly not-wired for native numeric telemetry",
             "rising RSS or PSS alone is not a memory-leak verdict",
             "OxideBatch 0.7.0 observations must not be generalized to later releases",
         ],

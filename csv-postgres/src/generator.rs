@@ -8,12 +8,13 @@
 use std::io::Write;
 use std::path::Path;
 
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use crate::timestamp;
 use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use time::{macros::datetime, Duration, OffsetDateTime};
 
 /// Uniform integer sampling in `[low, high_exclusive)`, built only on
 /// `next_u64` -- deliberately *not* `rand`'s own `gen_range`/`random_range`.
@@ -124,7 +125,7 @@ pub struct GenerateManifest {
     pub seed: u64,
     pub file_size_bytes: u64,
     pub sha256: String,
-    pub generated_at: DateTime<Utc>,
+    pub generated_at: String,
 }
 
 fn quote_csv_field(field: &str) -> String {
@@ -135,11 +136,9 @@ fn quote_csv_field(field: &str) -> String {
     }
 }
 
-fn base_row(
-    rng: &mut ChaCha8Rng,
-    row_index: u64,
-    id_offset: u64,
-) -> (u64, String, String, i64, DateTime<Utc>) {
+type GeneratedRow = (u64, String, String, i64, OffsetDateTime);
+
+fn base_row(rng: &mut ChaCha8Rng, row_index: u64, id_offset: u64) -> std::io::Result<GeneratedRow> {
     let customer_id = id_offset + row_index;
     let first_names = [
         "Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace", "Heidi", "Ivan", "Judy",
@@ -153,12 +152,11 @@ fn base_row(
     let name = format!("{first} {last}");
     let email = format!("customer{customer_id}@example.test");
     let amount = uniform_range(rng, 100, 1_000_000) as i64;
-    let base = Utc
-        .with_ymd_and_hms(2026, 1, 1, 0, 0, 0)
-        .single()
-        .expect("fixed calendar date is always valid");
-    let created_at = base + Duration::seconds(row_index as i64);
-    (customer_id, name, email, amount, created_at)
+    let seconds = i64::try_from(row_index).map_err(std::io::Error::other)?;
+    let created_at = datetime!(2026-01-01 0:00 UTC)
+        .checked_add(Duration::seconds(seconds))
+        .ok_or_else(|| std::io::Error::other("timestamp outside supported range"))?;
+    Ok((customer_id, name, email, amount, created_at))
 }
 
 fn write_row(
@@ -168,7 +166,7 @@ fn write_row(
     name: &str,
     email: &str,
     amount: i64,
-    created_at: DateTime<Utc>,
+    created_at: OffsetDateTime,
 ) -> std::io::Result<()> {
     match variant {
         RowVariant::Normal | RowVariant::DuplicateKey => {
@@ -176,7 +174,7 @@ fn write_row(
                 out,
                 "{customer_id},{},{email},{amount},{}",
                 quote_csv_field(name),
-                created_at.to_rfc3339(),
+                timestamp::canonical(created_at),
             )
         }
         RowVariant::MalformedFieldCount => {
@@ -192,7 +190,7 @@ fn write_row(
                 out,
                 "{customer_id},{},{email},NOT_A_NUMBER,{}",
                 quote_csv_field(name),
-                created_at.to_rfc3339(),
+                timestamp::canonical(created_at),
             )
         }
         RowVariant::QuotedField => {
@@ -200,7 +198,7 @@ fn write_row(
             writeln!(
                 out,
                 "{customer_id},\"{quoted_name}\",{email},{amount},{}",
-                created_at.to_rfc3339(),
+                timestamp::canonical(created_at),
             )
         }
         RowVariant::EscapedQuoteField => {
@@ -208,7 +206,7 @@ fn write_row(
             writeln!(
                 out,
                 "{customer_id},\"{quoted_name}\",{email},{amount},{}",
-                created_at.to_rfc3339(),
+                timestamp::canonical(created_at),
             )
         }
     }
@@ -237,10 +235,10 @@ pub fn generate(
     let edge_cases = edge_case_plan(rows);
     let file = std::fs::File::create(path)?;
     let mut writer = std::io::BufWriter::new(file);
-    let mut last_row: Option<(u64, String, String, i64, DateTime<Utc>)> = None;
+    let mut last_row: Option<GeneratedRow> = None;
 
     for row_index in 1..=rows {
-        let row = base_row(&mut rng, row_index, id_offset);
+        let row = base_row(&mut rng, row_index, id_offset)?;
         let variant = edge_cases
             .iter()
             .find(|(at, _)| *at == row_index)
@@ -281,7 +279,7 @@ pub fn generate(
         seed,
         file_size_bytes,
         sha256,
-        generated_at: Utc::now(),
+        generated_at: timestamp::canonical(OffsetDateTime::now_utc()).replace("+00:00", "Z"),
     })
 }
 

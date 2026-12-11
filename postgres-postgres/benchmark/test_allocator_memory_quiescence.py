@@ -49,7 +49,7 @@ class AllocatorMemoryQuiescenceTests(unittest.TestCase):
             [candidate["identity"] for candidate in memory_campaign.candidates_for_target(
                 memory_campaign.CANONICAL_TARGET
             )],
-            ["system", "jemalloc", "mimalloc", "snmalloc", "tcmalloc"],
+            ["system", "jemalloc", "mimalloc", "snmalloc"],
         )
         with self.assertRaisesRegex(RuntimeError, "requires exact target"):
             memory_campaign.candidates_for_target("x86_64-unknown-linux-gnu")
@@ -61,7 +61,6 @@ class AllocatorMemoryQuiescenceTests(unittest.TestCase):
             "jemalloc": "allocator-jemalloc-telemetry",
             "mimalloc": "allocator-mimalloc-telemetry",
             "snmalloc": "allocator-snmalloc-telemetry",
-            "tcmalloc": "allocator-tcmalloc",
         }
         for allocator, feature in expected.items():
             with self.subTest(allocator=allocator):

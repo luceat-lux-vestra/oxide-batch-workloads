@@ -345,17 +345,17 @@ policy record and must identify one exact workload, one exact RustSec advisory,
 the resolved affected package, an allowed informational classification, a
 repository issue owner, a concrete reason, and a removal condition.
 
-The active `RUSTSEC-2026-0543` records are deliberately limited to the two
-workloads whose committed lock graphs currently resolve `chrono`:
-`csv-postgres` and `postgres-postgres`. RustSec marks every `chrono`
-version affected and provides no patched version. The former uses `chrono`
-for date/time + SQLx integration; the latter resolves it through the qualified
-tcmalloc build-dependency path
-(`tcmalloc-better -> libtcmalloc-sys -> patch -> chrono`). Replacing those
-dependencies while the OxideBatch 0.6.0 / allocator evidence campaign is in
-flight would alter the validation subject rather than apply a safe patch.
+Historically, the two scoped `RUSTSEC-2026-0543` records covered
+`csv-postgres` (date/time and SQLx integration) and `postgres-postgres`
+(the TCMalloc build-dependency chain
+`tcmalloc-better -> libtcmalloc-sys -> patch -> chrono`).
+RustSec classified the advisory as informational/unmaintained without a
+patched version. Issue #297 removes these paths by migrating CSV timestamps
+to `time` and retiring TCMalloc from active execution. Neither committed
+lock graph now resolves `chrono`; both scoped records have been removed.
+The historical validation subjects and evidence remain unchanged.
 
-Issue #297 owns migration/removal. Each exception becomes invalid as soon as
+Issue #297 owns that migration/removal. An exception becomes invalid as soon as
 its named workload no longer resolves `chrono`; the validator and
 `unused-ignored-advisory = "deny"` jointly keep that lifecycle fail-closed.
 `unmaintained = "all"`, unsound/yanked policy, all non-declared

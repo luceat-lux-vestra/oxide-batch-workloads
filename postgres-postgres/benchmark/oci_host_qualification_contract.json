@@ -22,8 +22,7 @@
     "system",
     "jemalloc",
     "mimalloc",
-    "snmalloc",
-    "tcmalloc"
+    "snmalloc"
   ],
   "smoke": {
     "reader": "paging",

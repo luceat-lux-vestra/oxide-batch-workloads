@@ -117,7 +117,7 @@ class OciHostQualificationTests(unittest.TestCase):
         )
         self.assertEqual(
             self.contract["allocators"],
-            ["system", "jemalloc", "mimalloc", "snmalloc", "tcmalloc"],
+            ["system", "jemalloc", "mimalloc", "snmalloc"],
         )
 
     def test_contract_requires_existing_oci_a1_host_geometry(self) -> None:

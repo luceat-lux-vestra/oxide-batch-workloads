@@ -22,6 +22,7 @@
 
 use std::path::Path;
 
+use crate::timestamp;
 use futures_util::TryStreamExt;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -116,7 +117,7 @@ fn source_digest(input: &Path) -> anyhow::Result<(usize, String)> {
         let amount: i64 = record[3].parse().map_err(|_| {
             anyhow::anyhow!("source row {}: invalid amount '{}'", rows + 1, &record[3])
         })?;
-        let created_at: chrono::DateTime<chrono::Utc> = record[4].parse().map_err(|_| {
+        let created_at = timestamp::parse(&record[4]).map_err(|_| {
             anyhow::anyhow!(
                 "source row {}: invalid created_at '{}'",
                 rows + 1,
@@ -129,7 +130,7 @@ fn source_digest(input: &Path) -> anyhow::Result<(usize, String)> {
                 &record[1],
                 &record[2],
                 amount,
-                &created_at.to_rfc3339(),
+                &timestamp::canonical(created_at),
             )
             .as_bytes(),
         );
@@ -149,14 +150,21 @@ fn source_digest(input: &Path) -> anyhow::Result<(usize, String)> {
 async fn db_digest(pool: &sqlx::PgPool) -> anyhow::Result<(i64, String)> {
     let mut hasher = Sha256::new();
     let mut count = 0i64;
-    let mut rows = sqlx::query_as::<_, (i64, String, String, i64, chrono::DateTime<chrono::Utc>)>(
+    let mut rows = sqlx::query_as::<_, (i64, String, String, i64, time::OffsetDateTime)>(
         "SELECT customer_id, name, email, amount, created_at \
          FROM app_business.imported_customer ORDER BY customer_id",
     )
     .fetch(pool);
     while let Some((customer_id, name, email, amount, created_at)) = rows.try_next().await? {
         hasher.update(
-            canonical_row(customer_id, &name, &email, amount, &created_at.to_rfc3339()).as_bytes(),
+            canonical_row(
+                customer_id,
+                &name,
+                &email,
+                amount,
+                &timestamp::canonical(created_at),
+            )
+            .as_bytes(),
         );
         count += 1;
     }

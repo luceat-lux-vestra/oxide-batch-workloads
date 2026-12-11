@@ -18,11 +18,11 @@ class AllocatorRegistryTests(unittest.TestCase):
     def test_current_active_contract_is_registry_owned(self) -> None:
         self.assertEqual(
             [candidate["identity"] for candidate in allocator_registry.active_candidates(self.registry)],
-            ["system", "jemalloc", "mimalloc", "snmalloc", "tcmalloc"],
+            ["system", "jemalloc", "mimalloc", "snmalloc"],
         )
         self.assertEqual(
             allocator_registry.replacement_features(self.registry),
-            ("allocator-jemalloc", "allocator-mimalloc", "allocator-snmalloc", "allocator-tcmalloc"),
+            ("allocator-jemalloc", "allocator-mimalloc", "allocator-snmalloc"),
         )
         self.assertEqual(
             [
@@ -54,7 +54,7 @@ class AllocatorRegistryTests(unittest.TestCase):
         )
         self.assertEqual(
             [candidate["identity"] for candidate in allocator_registry.active_candidates(self.registry)],
-            ["system", "jemalloc", "mimalloc", "snmalloc", "tcmalloc"],
+            ["system", "jemalloc", "mimalloc", "snmalloc"],
         )
 
     def test_snmalloc_is_arm64_qualified_with_exact_lock_provenance(self) -> None:
@@ -81,9 +81,9 @@ class AllocatorRegistryTests(unittest.TestCase):
             "supported-unverified",
         )
 
-    def test_tcmalloc_is_arm64_qualified_with_exact_lock_provenance(self) -> None:
+    def test_retired_tcmalloc_preserves_historical_arm64_lock_provenance(self) -> None:
         candidate = allocator_registry.candidate_by_id(self.registry, "tcmalloc")
-        self.assertEqual(candidate["status"], "active")
+        self.assertEqual(candidate["status"], "retired")
         self.assertEqual(
             allocator_registry.target_state(
                 candidate, "aarch64-unknown-linux-gnu"
@@ -153,7 +153,7 @@ class AllocatorRegistryTests(unittest.TestCase):
                     self.registry, "aarch64-unknown-linux-gnu"
                 )
             ],
-            ["system", "jemalloc", "mimalloc", "snmalloc", "tcmalloc"],
+            ["system", "jemalloc", "mimalloc", "snmalloc"],
         )
         self.assertEqual(
             allocator_registry.qualified_active_candidates(

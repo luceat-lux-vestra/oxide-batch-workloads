@@ -12,6 +12,9 @@
 //! and no single test file uses every helper here.
 #![allow(dead_code)]
 
+#[path = "../../src/timestamp.rs"]
+mod timestamp;
+
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -200,7 +203,7 @@ pub async fn latest_execution_status(pool: &PgPool, import_name: &str) -> Option
 pub async fn canonical_digest_in_range(pool: &PgPool, id_offset: u64, rows: u64) -> String {
     let low = id_offset as i64;
     let high = (id_offset + rows) as i64;
-    let rows: Vec<(i64, String, String, i64, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+    let rows: Vec<(i64, String, String, i64, time::OffsetDateTime)> = sqlx::query_as(
         "SELECT customer_id, name, email, amount, created_at \
          FROM app_business.imported_customer \
          WHERE customer_id > $1 AND customer_id <= $2 \
@@ -219,7 +222,7 @@ pub async fn canonical_digest_in_range(pool: &PgPool, id_offset: u64, rows: u64)
         hasher.update(name.as_bytes());
         hasher.update(email.as_bytes());
         hasher.update(amount.to_le_bytes());
-        hasher.update(created_at.to_rfc3339().as_bytes());
+        hasher.update(timestamp::canonical(*created_at).as_bytes());
         hasher.update([0xFFu8]);
     }
     // `digest` 0.11's output type dropped its `LowerHex` impl in favor of a

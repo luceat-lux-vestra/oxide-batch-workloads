@@ -104,6 +104,22 @@ def valid_manifest(*, lane: str = "benchmark", allocator: str = "system") -> dic
 
 
 class ProfileManifestTests(unittest.TestCase):
+    def test_retired_tcmalloc_only_valid_in_historical_mode(self) -> None:
+        document = valid_manifest()
+        candidate = profile_manifest.allocator_registry.candidate_by_id(
+            profile_manifest.HISTORICAL_ALLOCATOR_REGISTRY, "tcmalloc"
+        )
+        document["allocator"] = {"identity": "tcmalloc", "wrapper": candidate["wrapper"], "upstream": candidate["upstream"]}
+        for campaign, version in ((266, "0.6.0"), (323, "0.7.0")):
+            document["campaign"] = campaign
+            document["subject"]["oxide_batch"]["version"] = version
+            profile_manifest.validate_manifest(document, historical=True)
+            with self.assertRaisesRegex(profile_manifest.ManifestError, "allocator.identity"):
+                profile_manifest.validate_manifest(document)
+        document["allocator"]["wrapper"] = {"name": "tcmalloc-better", "version": "0.0.0"}
+        with self.assertRaisesRegex(profile_manifest.ManifestError, "pinned wrapper"):
+            profile_manifest.validate_manifest(document, historical=True)
+
     def test_preserves_v1_manifest_without_cargo_version(self) -> None:
         document = valid_manifest()
         document["schema"] = profile_manifest.SCHEMA_V1

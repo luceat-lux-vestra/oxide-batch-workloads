@@ -28,6 +28,9 @@ CRATES_IO_SOURCES = {
 }
 LANES = {"benchmark", "cpu", "heap", "timeline", "allocator", "os-process"}
 ALLOCATOR_REGISTRY = allocator_registry.load_registry()
+HISTORICAL_ALLOCATOR_REGISTRY = allocator_registry.load_registry(
+    Path(__file__).with_name("allocator_registry_historical.json")
+)
 ALLOCATORS = {
     candidate["identity"]
     for candidate in allocator_registry.active_candidates(ALLOCATOR_REGISTRY)
@@ -104,12 +107,14 @@ def validate_subject(
     require_sha(oxide.get("checksum"), "subject.oxide_batch.checksum", SHA64)
 
 
-def validate_allocator(allocator: dict[str, Any], target: str | None = None) -> None:
+def validate_allocator(allocator: dict[str, Any], target: str | None = None, *, historical: bool = False) -> None:
+    registry = HISTORICAL_ALLOCATOR_REGISTRY if historical else ALLOCATOR_REGISTRY
+    allowed = {candidate["identity"] for candidate in allocator_registry.active_candidates(registry)}
     identity = allocator.get("identity")
-    if identity not in ALLOCATORS:
-        fail(f"allocator.identity must be one of {sorted(ALLOCATORS)}")
+    if identity not in allowed:
+        fail(f"allocator.identity must be one of {sorted(allowed)}")
 
-    candidate = allocator_registry.candidate_by_id(ALLOCATOR_REGISTRY, identity)
+    candidate = allocator_registry.candidate_by_id(registry, identity)
     if target is not None:
         state = allocator_registry.target_state(candidate, target)
         if state != "qualified":
@@ -268,7 +273,7 @@ def validate_correctness(correctness: dict[str, Any]) -> None:
         fail("correctness PASS requires matching expected/actual digests")
 
 
-def validate_manifest(document: Any) -> None:
+def validate_manifest(document: Any, *, historical: bool = False) -> None:
     manifest = require_dict(document, "manifest")
     schema = manifest.get("schema")
     if schema not in SUPPORTED_SCHEMAS:
@@ -294,6 +299,7 @@ def validate_manifest(document: Any) -> None:
     validate_allocator(
         require_dict(manifest.get("allocator"), "allocator"),
         require_string(subject.get("target"), "subject.target"),
+        historical=historical,
     )
     validate_environment(require_dict(manifest.get("environment"), "environment"))
     validate_workload(require_dict(manifest.get("workload"), "workload"))
@@ -336,11 +342,12 @@ def validate_manifest(document: Any) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--historical", action="store_true", help="validate retained pre-retirement provenance, never execution eligibility")
     args = parser.parse_args()
 
     try:
         document = json.loads(args.manifest.read_text(encoding="utf-8"))
-        validate_manifest(document)
+        validate_manifest(document, historical=args.historical)
     except (OSError, json.JSONDecodeError, ManifestError) as exc:
         raise SystemExit(f"profile manifest invalid: {exc}") from exc
 

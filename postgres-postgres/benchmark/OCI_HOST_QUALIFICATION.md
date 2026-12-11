@@ -16,8 +16,11 @@ The qualification contract currently requires:
 - swap disabled;
 - exact published OxideBatch 0.7.0;
 - clean detached/exact repository revision;
-- all five ARM64-qualified allocators:
-  `system`, `jemalloc`, `mimalloc`, `snmalloc`, `tcmalloc`.
+- all four active ARM64-qualified allocators:
+  `system`, `jemalloc`, `mimalloc`, `snmalloc`.
+
+The original #323 qualification included TCMalloc. Its retained evidence
+remains historical; #297 retires it from current execution.
 
 The runner reads OCI IMDS v2 directly for instance shape and shape configuration.
 It records host/kernel/OS/CPU/filesystem/toolchain/PostgreSQL provenance and then
@@ -88,7 +91,6 @@ qualification-<sha>/
     jemalloc/
     mimalloc/
     snmalloc/
-    tcmalloc/
 ```
 
 Each allocator directory contains the existing profile-smoke manifest and raw
@@ -102,7 +104,7 @@ inspection confirms:
 - OCI metadata matches the frozen contract;
 - repository SHA is exact and the checkout was clean;
 - PostgreSQL 18 started successfully;
-- all five allocator manifests identify campaign #323 and OxideBatch 0.7.0;
+- all four active allocator manifests identify campaign #323 and OxideBatch 0.7.0;
 - every allocator correctness verdict is `PASS`.
 
 Only after this gate closes should the separate diagnostic allocator matrix run.

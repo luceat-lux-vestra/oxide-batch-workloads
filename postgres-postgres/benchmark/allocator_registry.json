@@ -128,7 +128,7 @@
     },
     {
       "identity": "tcmalloc",
-      "status": "active",
+      "status": "retired",
       "screening_tier": "phase1",
       "cargo_feature": "allocator-tcmalloc",
       "wrapper": {

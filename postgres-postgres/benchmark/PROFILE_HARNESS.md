@@ -74,8 +74,8 @@ Phase 0 initial allocator identities were:
 - `jemalloc`;
 - `mimalloc`.
 
-The Phase 1 registry now additionally qualifies `snmalloc` and `tcmalloc`
-on ARM64 Linux. Candidate-screen expansion does not turn this lane into a
+The historical Phase 1 registry additionally qualified `snmalloc` and `tcmalloc`
+on ARM64 Linux. After #297, only `snmalloc` remains active of these additions. Candidate-screen expansion does not turn this lane into a
 default-allocator recommendation.
 
 This lane may report wall time, throughput, CPU observations, peak/steady RSS
@@ -261,7 +261,8 @@ They must preserve:
 - the same release profile and workload parameters for comparable runs;
 - the same final-state verifier and correctness bar.
 
-The registry currently activates the qualified ARM64 Linux candidate set:
+The original campaign registry activated the following ARM64 Linux candidate set
+(now frozen for historical validation; TCMalloc is retired from current execution):
 
 | Identity | Cargo selection | Pinned wrapper/system crate | Upstream allocator provenance |
 |---|---|---|---|
@@ -282,7 +283,7 @@ least one `qualified` target.
 | Identity | Lifecycle | Wrapper | Target state | Qualification note |
 |---|---|---|---|---|
 | `snmalloc` | `active` / Phase 1 | `snmalloc-rs 0.7.6` | ARM64 Linux: `qualified`; x86_64 Linux: `supported-unverified` | exact published wrapper/sys 0.7.6 is locked; default CMake build is qualified by explicit allocator qualification and the allocator smoke on ARM64 before any performance claim |
-| `tcmalloc` | `active` / Phase 1 | `tcmalloc-better 0.1.19` | ARM64 Linux: `qualified`; x86_64 Linux: `supported-unverified` | default 8k-page/extension wrapper build is locked; workload entry points explicitly invoke the wrapper background-action lifecycle before qualification evidence is accepted |
+| `tcmalloc` | historically `active` / Phase 1; now `retired` | `tcmalloc-better 0.1.19` | ARM64 Linux: `qualified`; x86_64 Linux: `supported-unverified` | historical default 8k-page/extension wrapper build was locked; original entry points invoked the background-action lifecycle; no current Cargo feature |
 | `rpmalloc` | `conditional` | `rpmalloc 0.2.2` | ARM64 Linux: `unsupported`; x86_64 Linux: `supported-unverified` | Rust wrapper documents tested support only on x86_64 Windows/macOS/Linux, so it is not an ARM64 campaign candidate without separate wrapper qualification |
 
 Empty `lock_packages` is valid only while a replacement allocator is not
@@ -305,7 +306,7 @@ published OxideBatch `0.7.0` on the qualified
 canonical repeated benchmark, restart/quiescence, and same-process churn
 evidence all accepted.
 
-The resulting allocator policy is:
+The resulting original #323 allocator policy was (subject to the #297 retirement below):
 
 - **default:** keep the platform/system allocator (no allocator Cargo feature);
 - **performance opt-in on the qualified ARM64 GNU/Linux target:** `snmalloc`,
@@ -466,8 +467,9 @@ For jemalloc, mimalloc, and snmalloc, the producer builds the registry-owned
 telemetry feature and assigns a unique
 `OXIDE_BATCH_ALLOCATOR_TELEMETRY_DIR` per sequence. Each successful workload
 therefore retains its own native `snapshot.json` instead of overwriting the
-previous iteration. System and tcmalloc remain explicitly non-wired for
-allocator-native numeric telemetry and are not given synthetic substitutes.
+previous iteration. System remains explicitly non-wired for native numeric
+telemetry; historical TCMalloc also had no numeric telemetry. Neither receives
+synthetic substitutes.
 
 The retained tree contains, per allocator, the exact workload/controller
 binaries, append-only endurance samples and iteration evidence, per-invocation
@@ -561,8 +563,6 @@ profile-artifacts/
     ...
   snmalloc/
     ...
-  tcmalloc/
-    ...
 ```
 
 The producer rejects non-empty output roots so evidence from separate runs
@@ -630,8 +630,10 @@ measurement and verifier artifacts. The top-level summary retains
 min/median/max/p95 distributions for elapsed time, throughput, user/system CPU,
 and peak RSS for every allocator/reader pair.
 
-Only the exact canonical geometry is labelled
-`same-host-relative-observational`. Any bounded override is labelled
+The original five-candidate canonical geometry was labelled
+`same-host-relative-observational`. New canonical runs use
+`same-host-relative-current-matrix` and are not original #323 acceptance
+artifacts. Any bounded override is labelled
 `diagnostic-noncanonical` and every sample manifest records that it is not
 campaign acceptance evidence. Timing values remain host-specific and must stay
 bound to retained host provenance. A non-canonical diagnostic run cannot select
@@ -725,7 +727,7 @@ binary so the raw evidence can be re-symbolized later.
 The fallback is allocator-safe by contract: before profiling, it resolves
 `libprofiler.so`, records its SHA-256 and dynamic dependencies, and fails
 closed if any dynamic dependency names tcmalloc. The workload's selected
-system/jemalloc/mimalloc/snmalloc/tcmalloc allocator therefore cannot be
+system/jemalloc/mimalloc/snmalloc allocator therefore cannot be
 silently replaced merely to obtain CPU attribution.
 
 The hosted workflow preserves both capability records:
@@ -1489,8 +1491,19 @@ Twenty cycles stay below the endurance planner's first reserved crash/recovery s
 
 The runner records the same process PID at `pre-run`, `post-run`, `post-cleanup`, and `post-idle` boundaries. RSS, PSS, smaps rollup classes, faults, CPU ticks, context switches, thread count, and FD count come from the existing Linux resource probe. A PID change fails the producer because that would invalidate the same-process claim.
 
-For registry-wired allocators, native snapshots are retained at `post-run`, `post-cleanup`, and `post-idle` for every cycle. Jemalloc, mimalloc, and snmalloc therefore expose their native state across repeated pressure/release cycles. System and tcmalloc remain explicitly not-wired rather than receiving synthetic allocator statistics.
+For registry-wired allocators, native snapshots are retained at `post-run`, `post-cleanup`, and `post-idle` for every cycle. Jemalloc, mimalloc, and snmalloc therefore expose their native state across repeated pressure/release cycles. System remains explicitly not-wired rather than receiving synthetic allocator statistics; historical TCMalloc was likewise not wired.
 
 Phase 5B uses the 1,000,000-row Phase 4 workload geometry specifically to generate sustained real allocation/free churn. `job::run` also recomputes the streaming source digest on every cycle; that is part of the production workload path and intentionally contributes to allocation pressure rather than being removed for the profiler.
 
 This lane is not benchmark timing and it does not replace Phase 4 peak-memory measurements. It samples process memory at semantic boundaries to answer whether the post-cleanup/post-idle baseline stabilizes, drifts, or steps upward while the allocator process remains alive. Rising RSS/PSS is evidence to investigate, not by itself a leak verdict. Phase 5A remains the independent semantic-verifier lane; Phase 5B enforces successful execution plus exact projection cardinality so the additional churn instrumentation does not pretend to be a second independent correctness oracle.
+
+## Post-campaign candidate retirement (#297)
+
+The current executable matrix retains system, jemalloc, mimalloc and snmalloc.
+TCMalloc is retired from execution: its observed #323 timing benefit was not
+material, its RSS cost was higher, and its build dependency chain resolves
+unmaintained chrono. Original five-candidate #266/#323 evidence is unchanged.
+Use `profile_manifest.py --historical <manifest>` for retained evidence; the
+original five-candidate analysis uses the frozen historical registry. New runs
+use the active registry and a distinct current-matrix claim scope. Historical
+statements above describe their original subjects, not current build options.

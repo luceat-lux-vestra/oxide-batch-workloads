@@ -296,6 +296,7 @@ def run_checked(command: list[str], cwd: Path) -> str:
 
 
 def require_clean_checkout(root: Path) -> str:
+    root = root.resolve()
     if Path(run_checked(["git", "rev-parse", "--show-toplevel"], root).strip()).resolve() != root:
         raise CargoLockError("update requires the Git repository root")
     if run_checked(["git", "status", "--porcelain=v1", "--untracked-files=all"], root):
