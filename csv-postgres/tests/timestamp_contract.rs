@@ -54,9 +54,15 @@ async fn assert_invalid_timestamp_rolls_back_entire_chunk(invalid: &str) {
     support::migrate();
     let offset = support::unique_id_offset();
     let path = support::temp_csv("timestamp-invalid");
-    std::fs::write(&path, format!(
-        "{},A,a@example.test,100,2026-01-01T00:00:00Z\n{},B,b@example.test,200,{invalid}\n", offset + 1, offset + 2
-    )).expect("write invalid timestamp fixture");
+    std::fs::write(
+        &path,
+        format!(
+            "{},A,a@example.test,100,2026-01-01T00:00:00Z\n{},B,b@example.test,200,{invalid}\n",
+            offset + 1,
+            offset + 2
+        ),
+    )
+    .expect("write invalid timestamp fixture");
     let name = support::unique_name("invalid_timestamp");
     support::bin()
         .arg("run")
