@@ -55,13 +55,14 @@ run_allocator_variant_smoke() {
 
   while IFS='|' read -r left_feature right_feature; do
     [[ -n "$left_feature" && -n "$right_feature" ]] || return 1
-    if output="$(cargo check --locked -p postgres-postgres --no-default-features --features "$left_feature,$right_feature" 2>&1)"; then
+    if output="$(cargo check --locked --color never -p postgres-postgres --no-default-features --features "$left_feature,$right_feature" 2>&1)"; then
       echo "::error::allocator features must be mutually exclusive: $left_feature,$right_feature" >&2
       return 1
     fi
     # A toolchain, dependency, or unrelated compilation failure is not a
-    # successful mutual-exclusion proof.
-    if ! grep -Fq "$left_feature and $right_feature are mutually exclusive" <<< "$output"; then
+    # successful mutual-exclusion proof. Require the const-evaluation error
+    # header, not merely a source excerpt containing the assertion message.
+    if ! grep -Eq '^error\[E0080\]: .*allocator features are mutually exclusive$' <<< "$output"; then
       printf '%s\n' "$output" >&2
       echo "::error::missing expected allocator mutual-exclusion diagnostic" >&2
       return 1

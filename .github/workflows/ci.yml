@@ -60,7 +60,6 @@ jobs:
       jberet_crash: ${{ steps.qualification-scope.outputs.jberet_crash }}
       pr4_semantic: ${{ steps.qualification-scope.outputs.pr4_semantic }}
       governance: ${{ steps.qualification-scope.outputs.governance }}
-      payment_reference_runtime: ${{ steps.qualification-scope.outputs.payment_reference_runtime }}
       codeql_runtime_classification_outcome: ${{ steps.codeql-runtime-scope.outcome }}
       codeql_runtime_required: ${{ steps.codeql-runtime-scope.outputs.required }}
     steps:
@@ -146,7 +145,6 @@ jobs:
               echo "jberet_crash=$value"
               echo "pr4_semantic=$value"
               echo "governance=$value"
-              echo "payment_reference_runtime=$value"
             } >> "$GITHUB_OUTPUT"
           }
 
@@ -266,10 +264,6 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
         run: python3 .github/scripts/validate-cargo-locks.py check
 
-      - name: Test consolidated supply-chain authority
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        run: python3 .github/scripts/test-run-supply-chain-authority.py
-
       - name: Discover workload fan-out matrix
         id: discover
         run: |
@@ -287,22 +281,6 @@ jobs:
         run: |
           matrix=$(python3 .github/scripts/discover-supply-chain-workloads.py)
           echo "workloads=$matrix" >> "$GITHUB_OUTPUT"
-
-      - name: Install maintained cargo-deny
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
-        with:
-          tool: cargo-deny
-          checksum: true
-          fallback: none
-
-      - name: Test supply-chain validator
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        run: python3 .github/scripts/test-validate-supply-chain.py
-
-      - name: Test supply-chain policy fixtures
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        run: python3 .github/scripts/test-supply-chain-policy.py
 
   # Fans out over every registered workload and invokes its own `ci/validate
   # ci` contract. Knows nothing about what that contract does.
@@ -685,6 +663,8 @@ jobs:
   # only real workloads; this single runner independently cross-checks that
   # projection against the canonical registry before validating every workload.
   # dependency-review remains a separate diff-scoped authority.
+  # Sole live PR supply-chain authority. Keep policy tests and real scans here
+  # so advisory/yank failures cannot suppress independent functional shards.
   supply-chain:
     name: supply-chain
     needs: discover
@@ -703,6 +683,21 @@ jobs:
           tool: cargo-deny
           checksum: true
           fallback: none
+
+      - name: Require supply-chain test tools
+        run: |
+          command -v cargo
+          command -v cargo-deny
+          command -v git
+
+      - name: Test supply-chain validator
+        run: python3 .github/scripts/test-validate-supply-chain.py
+
+      - name: Test consolidated supply-chain authority and CI isolation
+        run: python3 .github/scripts/test-run-supply-chain-authority.py
+
+      - name: Test supply-chain policy fixtures
+        run: python3 .github/scripts/test-supply-chain-policy.py
 
       - name: Validate every registered real workload
         env:
@@ -742,42 +737,6 @@ jobs:
     needs: discover
     if: ${{ needs.discover.outputs.governance == 'true' }}
     uses: $/.github/workflows/hardening-drift-audit-policy.yml
-
-  payment-reference-runtime:
-    name: Payment reference runtime
-    needs: [discover, java-lts]
-    env:
-      JAVA_LTS_MAJOR: ${{ needs.java-lts.outputs.major }}
-    if: ${{ needs.discover.outputs.payment_reference_runtime == 'true' }}
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Validate payment-reference Compose model
-        run: docker compose -f payment-reference/deploy/compose.yaml config --quiet
-
-      - name: Run payment-reference runtime smoke
-        env:
-          PAYMENT_REFERENCE_RESULT_PATH: ${{ runner.temp }}/payment-reference-scenario-result.json
-        run: bash payment-reference/deploy/smoke.sh
-
-      - name: Upload payment-reference scenario result
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: payment-reference-scenario-result
-          path: ${{ runner.temp }}/payment-reference-scenario-result.json
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Tear down payment-reference runtime
-        if: always()
-        run: docker compose -f payment-reference/deploy/compose.yaml down -v --remove-orphans
 
   # Read-only compatibility probe selected for CodeQL implementation changes.
   codeql-runtime:
@@ -828,7 +787,6 @@ jobs:
   # canonical real-workload completeness before scanning every workload.
   reserved-cargo-ci:
     name: Reserved Cargo Projects
-    needs: java-lts
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     permissions:
@@ -838,18 +796,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Setup latest Java LTS for payment-reference adapter core
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: zulu
-          java-version: ${{ needs.java-lts.outputs.major }}
-          check-latest: true
-          cache: maven
-          cache-dependency-path: payment-reference/adapters/killbill-payment-sandbox/pom.xml
-
-      - name: Validate payment-reference Kill Bill bundle
-        run: mvn -B -ntp -f payment-reference/adapters/killbill-payment-sandbox/pom.xml verify
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # latest stable snapshot
@@ -893,7 +839,6 @@ jobs:
       - jberet-crash-qualification
       - pr4-semantic-qualification
       - repository-governance-policy
-      - payment-reference-runtime
       - codeql-runtime
     if: always()
     runs-on: ubuntu-26.04-arm
@@ -923,7 +868,6 @@ jobs:
               "jberet-crash-qualification": scope_outputs.get("jberet_crash"),
               "pr4-semantic-qualification": scope_outputs.get("pr4_semantic"),
               "repository-governance-policy": scope_outputs.get("governance"),
-              "payment-reference-runtime": scope_outputs.get("payment_reference_runtime"),
           }
           expected = always_required | {"dependency-review", "codeql-runtime"} | set(scoped)
           errors = []

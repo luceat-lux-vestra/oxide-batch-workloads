@@ -62,6 +62,7 @@ jobs:
       - name: Static and adversarial harness tests
         run: |
           set -euo pipefail
+          python3 benchmark/test_paired.py
           python3 benchmark/test_four_way.py
           python3 benchmark/java/ci/test-validate-raw-jdbc-crash.py
           python3 benchmark/java/ci/validate-raw-jdbc-crash.py

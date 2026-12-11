@@ -210,7 +210,14 @@ def check(directory: Path, language: str, candidate_sha: str) -> dict:
         f"/language:{language}", f"/language:{language}/"
     }:
         reject("SARIF category does not match scanned language")
-    extracted, expected = coverage(run, language)
+    failures: list[str] = []
+    try:
+        extracted, expected = coverage(run, language)
+    except ValueError as exc:
+        # Coverage remains mandatory; continue inspecting independent rule
+        # evidence so extraction diagnostics cannot hide critical findings.
+        failures.append(str(exc))
+        extracted = expected = 0
 
     extensions = run.get("tool", {}).get("extensions")
     if not isinstance(extensions, list):
@@ -275,7 +282,9 @@ def check(directory: Path, language: str, candidate_sha: str) -> dict:
             if value >= 7.0:
                 high.append((rid, value))
     if high:
-        reject("High/Critical CodeQL findings: " + ", ".join(f"{rid}({score:g})" for rid, score in high[:8]))
+        failures.append("High/Critical CodeQL findings: " + ", ".join(f"{rid}({score:g})" for rid, score in high[:8]))
+    if failures:
+        reject("; ".join(failures))
     return {
         "candidate_sha": candidate_sha,
         "language": language,
@@ -329,6 +338,11 @@ def self_test() -> None:
         warning = fixture("rust")
         warning["runs"][0]["invocations"][0]["toolExecutionNotifications"].append({"descriptor": {"id": "rust/diagnostics/extraction-warnings"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/bad.rs"}}}]})
         cases.append((warning, "rust", "extraction warning"))
+        warning_and_high = fixture("rust", high=True)
+        warning_and_high["runs"][0]["invocations"][0]["toolExecutionNotifications"].extend(
+            warning["runs"][0]["invocations"][0]["toolExecutionNotifications"][-1:]
+        )
+        cases.append((warning_and_high, "rust", "extraction warning; High/Critical"))
         incomplete = fixture("actions")
         incomplete["runs"][0]["invocations"][0]["toolExecutionNotifications"][1]["locations"].append({"physicalLocation": {"artifactLocation": {"uri": ".github/workflows/missing.yml"}}})
         cases.append((incomplete, "actions", "did not extract"))

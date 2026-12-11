@@ -241,6 +241,61 @@ check in `discover` before supply-chain validation. This makes a stale lockfile
 a first-class dependency-metadata failure rather than an incidental later
 `cargo-deny --locked` failure.
 
+## Targeted Cargo incident recovery
+
+Routine dependency updates remain owned by weekly native Dependabot. For an
+urgent third-party Cargo advisory or yank affecting multiple registered
+lockfiles, use a clean, exclusive checkout on a dedicated review branch with
+Python 3.11+, Git, Cargo, and cargo-deny available:
+
+```bash
+python3 .github/scripts/validate-cargo-locks.py update \
+  --package serde --package serde_core --package serde_derive
+```
+
+The names above are an example, not a pinned recovery policy. Use the affected
+packages from the current incident. Use `--package name@locked-version` if a
+crate appears at multiple versions in a subject. Repeat the selector for
+every affected locked version; selecting one version does not imply the others.
+Review the resulting locks against the incident's affected versions, including
+fixtures: the production supply-chain authority scans real workloads only.
+A selector must match at least one canonical workload or fixture and only
+unambiguous crates.io records.
+Reserved projects and first-party framework upgrades are outside this command.
+The command does not change any manifest or schedule another updater.
+
+The tool creates a disposable detached Git worktree at the current commit,
+runs Cargo's conservative targeted update with all applicable selectors
+together, and reuses the existing refresh and locked-resolution authority.
+Review the printed package record delta. Any change outside explicitly
+selected crate names is rejected, including dependency-edge changes on other
+records. If Cargo requires additional third-party records to change, review
+the diagnostic and rerun with repeatable `--allow-transitive crate-name` for
+those specific names (including newly added crates). A first-party record,
+non-registry record, or existing package checksum change is always rejected.
+A version-qualified selection cannot silently remove or modify another
+existing locked version unless explicitly allowed. A no-change result is not
+a recovered candidate.
+
+Before publishing, the tool checks all canonical locks, validates exact
+published OxideBatch provenance, and executes the existing full supply-chain
+authority for every real workload. Tool absence, resolver failure, a policy
+finding or unexpected file changes prevent publication. Only verified
+Cargo-generated lockfile bytes are copied back to the unchanged clean checkout;
+all other work is confined to the disposable worktree. Do not concurrently
+edit or run Git operations in the checkout. Inspect `git diff` and submit a
+normal reviewed PR; no auto-commit, push, merge, credentials or policy
+exceptions are introduced. The usual exact-HEAD CI/Merge Gate and scheduled
+live audit remain authoritative. If interrupted by an OS/process crash during
+publication, inspect `git status` and `git diff` before retrying. After
+preserving any evidence or intentional changes, restore only confirmed partial
+recovery lockfile changes to HEAD and remove only confirmed leftover
+`.cargo-lock-recovery-*` files. Verify the checkout is clean, and inspect
+`git worktree list` for any abandoned recovery worktree before removing that
+specific worktree. Do not blindly reset unrelated changes or prune other
+worktrees. Retry only after confirming a clean checkout. The tool does not
+claim cross-file filesystem transactionality.
+
 ## Repository-wide supply-chain policy
 
 Root [`deny.toml`](../deny.toml) is the canonical advisories/licenses/bans/source

@@ -1,8 +1,7 @@
 # OCI allocator host qualification — campaign #323
 
 This is the precondition for claim-bearing allocator comparison on the existing
-OCI ARM64 host. It is allocator work only; it does not use payment-reference,
-Lima, or campaign #318 infrastructure.
+OCI ARM64 host. It is allocator work only and does not use infrastructure from other campaigns.
 
 ## Frozen host class
 

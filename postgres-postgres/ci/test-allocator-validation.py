@@ -12,13 +12,18 @@ rustc() { printf 'host: aarch64-unknown-linux-gnu\n'; }
 cargo() {
   printf 'cargo %s\n' "$*"
   if [[ "$1" == check && "$*" == *,* ]]; then
-    local features="${*: -1}"
     if [[ "${PAIR_MODE:-reject}" == unrelated ]]; then
       echo 'unrelated compiler error' >&2
     elif [[ "${PAIR_MODE:-reject}" == accept ]]; then
       return 0
+    elif [[ "${PAIR_MODE:-reject}" == source_excerpt ]]; then
+      echo "error[E0425]: cannot find value" >&2
+      echo '  |     "allocator features are mutually exclusive"' >&2
+    elif [[ "${PAIR_MODE:-reject}" == wrong_const ]]; then
+      echo "error[E0080]: evaluation panicked: unrelated constant" >&2
+      echo '  |     "allocator features are mutually exclusive"' >&2
     else
-      echo "${features%,*} and ${features#*,} are mutually exclusive" >&2
+      echo "error[E0080]: evaluation panicked: allocator features are mutually exclusive" >&2
     fi
     return 1
   fi
@@ -64,8 +69,12 @@ class AllocatorScopeTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("cargo ", result.stdout)
 
+    def test_guard_diagnostic_matches_source(self):
+        source = (ROOT / "src/allocator.rs").read_text()
+        self.assertIn('"allocator features are mutually exclusive"', source)
+
     def test_pair_must_fail_for_expected_reason(self):
-        for mode in ("accept", "unrelated"):
+        for mode in ("accept", "unrelated", "source_excerpt", "wrong_const"):
             with self.subTest(mode=mode):
                 result = self.invoke("PAIR_MODE=" + mode + "\nrun_allocator_variant_smoke")
                 self.assertNotEqual(result.returncode, 0)

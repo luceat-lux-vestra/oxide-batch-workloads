@@ -95,6 +95,13 @@ class FourWayHarnessTests(unittest.TestCase):
         recover = source.index("recover = recover_command(candidate, args=args, url=url, name=name, mode=mode)")
         self.assertLess(snapshot, recover)
 
+    def test_four_way_uses_shared_accounting(self):
+        source = MODULE_PATH.read_text(encoding="utf-8")
+        self.assertIn('"resume_accounting": base.recovery_accounting(', source)
+        for key in ("duplicate_rows", "skipped_rows", "lost_rows"):
+            self.assertNotIn(f'"{key}": 0', source)
+        self.assertNotIn('"durable_resume_position": durable_rows', source)
+
     def test_recovery_targets_precommit_prefix_near_half(self):
         self.assertEqual(four.recovery_kill_chunk(1_000_000, 1_000), 501)
         self.assertEqual((501 - 1) * 1000, 500_000)

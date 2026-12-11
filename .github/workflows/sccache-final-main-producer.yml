@@ -16,6 +16,7 @@ on:
       - 'rust-toolchain'
       - 'rust-toolchain.toml'
       - '.github/workflows/sccache-final-main-producer.yml'
+      - '.github/scripts/compiler_cache_retention.py'
   workflow_dispatch:
 
 permissions:
@@ -191,59 +192,11 @@ jobs:
           key: ${{ steps.cache-id.outputs.key }}
 
       - name: Keep only current and one previous Final compiler cache
-        if: ${{ steps.restore-sccache.outputs.cache-hit != 'true' && steps.save-sccache.outcome == 'success' }}
+        if: ${{ success() && (steps.restore-sccache.outputs.cache-hit == 'true' || steps.save-sccache.outcome == 'success') }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           CURRENT_KEY: ${{ steps.cache-id.outputs.key }}
           ROOT_PREFIX: ${{ steps.cache-id.outputs.root_prefix }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          set -euo pipefail
-          ref="refs/heads/$DEFAULT_BRANCH"
-
-          list_caches() {
-            gh api --paginate --slurp -H 'Accept: application/vnd.github+json' \
-              "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100"
-          }
-
-          caches="$(list_caches)"
-          mapfile -t delete_ids < <(
-            jq -r \
-              --arg prefix "$ROOT_PREFIX" \
-              --arg current "$CURRENT_KEY" \
-              --arg ref "$ref" '
-                [
-                  .[].actions_caches[]
-                  | select(
-                      .ref == $ref
-                      and (.key | startswith($prefix))
-                      and .key != $current
-                    )
-                ]
-                | sort_by(.created_at)
-                | reverse
-                | .[1:][]
-                | .id
-              ' <<<"$caches"
-          )
-
-          for cache_id in "${delete_ids[@]}"; do
-            gh api --method DELETE \
-              -H 'Accept: application/vnd.github+json' \
-              "repos/$GITHUB_REPOSITORY/actions/caches/$cache_id"
-          done
-
-          remaining="$(
-            list_caches | jq \
-              --arg prefix "$ROOT_PREFIX" \
-              --arg ref "$ref" '
-                [
-                  .[].actions_caches[]
-                  | select(.ref == $ref and (.key | startswith($prefix)))
-                ]
-                | length
-              '
-          )"
-          test "$remaining" -le 2
-          echo "retained $remaining protected-main Final compiler cache entries"
+        run: python3 .github/scripts/compiler_cache_retention.py

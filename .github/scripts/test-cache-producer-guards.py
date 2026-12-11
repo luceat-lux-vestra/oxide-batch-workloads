@@ -17,6 +17,7 @@ COMMON_EXPECTED_PATHS = {
     ".cargo/**",
     "rust-toolchain",
     "rust-toolchain.toml",
+    ".github/scripts/compiler_cache_retention.py",
 }
 EXPECTED_PATHS = {
     "sccache-main-producer.yml": COMMON_EXPECTED_PATHS
@@ -62,6 +63,8 @@ def test_producers() -> None:
         ):
             assert selected(path, paths), (filename, path)
 
+        assert selected(".github/scripts/compiler_cache_retention.py", paths), filename
+        assert not selected(".github/scripts/test-compiler-cache-retention.py", paths), filename
         if filename == "sccache-main-producer.yml":
             assert selected(".github/workflows/sccache-main-producer.yml", paths), filename
             assert not selected(".github/workflows/sccache-final-main-producer.yml", paths), filename
@@ -93,6 +96,11 @@ def test_producers() -> None:
         assert "SCCACHE_VERSION:" not in source
         assert "actions/cache/save@" in source
         assert "steps.restore-sccache.outputs.cache-hit != 'true'" in source
+        retention = source.split("      - name: Keep only current and one previous ", 1)[1]
+        assert "if: ${{ success() && (steps.restore-sccache.outputs.cache-hit == 'true' || steps.save-sccache.outcome == 'success') }}" in retention
+        assert "run: python3 .github/scripts/compiler_cache_retention.py" in retention
+        assert "mapfile" not in retention
+        assert "GH_TOKEN: ${{ github.token }}" in retention
 
 
 def test_consumers() -> None:
