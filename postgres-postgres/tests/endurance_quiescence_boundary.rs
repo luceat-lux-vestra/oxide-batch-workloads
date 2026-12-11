@@ -4,8 +4,7 @@ mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -16,10 +15,12 @@ use postgres_postgres::endurance::sampling::{
 use postgres_postgres::endurance::CANONICAL_SEED;
 use serde_json::Value;
 use support::SeedOptions;
+use tokio::sync::Notify;
 use tokio::time::{sleep, timeout, Instant};
 
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(10);
 const QUIESCENCE: Duration = Duration::from_millis(45);
+const TEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn workload_binary() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_postgres-postgres"))
@@ -41,8 +42,8 @@ fn read_samples(path: &Path) -> Vec<Value> {
 
 struct DelayedQuiescenceStartProbe {
     inner: LinuxResourceProbe,
-    entered: Arc<AtomicBool>,
-    release: Arc<AtomicBool>,
+    entered: Arc<Notify>,
+    release: Mutex<mpsc::Receiver<()>>,
 }
 
 impl ResourceProbe for DelayedQuiescenceStartProbe {
@@ -56,10 +57,12 @@ impl ResourceProbe for DelayedQuiescenceStartProbe {
 
     fn before_sample(&self, kind: &'static str) -> Result<()> {
         if kind == "quiescence-start" {
-            self.entered.store(true, Ordering::SeqCst);
-            while !self.release.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            self.entered.notify_one();
+            self.release
+                .lock()
+                .expect("lock delayed collection receiver")
+                .recv_timeout(TEST_TIMEOUT)
+                .map_err(|error| anyhow::anyhow!("wait for collection release: {error}"))?;
         }
         Ok(())
     }
@@ -98,51 +101,48 @@ async fn quiescence_clock_starts_after_persisted_start_sample() {
     let root = temp_root("delayed-start");
     let campaign_id = format!("quiescenceack{}", support::nonce());
     let database_url = support::database_url();
-    let entered = Arc::new(AtomicBool::new(false));
-    let release = Arc::new(AtomicBool::new(false));
+    let entered = Arc::new(Notify::new());
+    let (release_tx, release_rx) = mpsc::channel();
     let probe = Arc::new(DelayedQuiescenceStartProbe {
         inner: LinuxResourceProbe,
         entered: entered.clone(),
-        release: release.clone(),
+        release: Mutex::new(release_rx),
     });
 
-    let task_root = root.clone();
-    let task_campaign = campaign_id.clone();
-    let task_database = database_url.clone();
-    let task = tokio::spawn(async move {
-        execute_sampled_recorded_iteration_with_quiescence_and_probe(
-            &workload_binary(),
-            &task_database,
-            &task_root,
-            &task_campaign,
-            1,
-            SAMPLE_INTERVAL,
-            QUIESCENCE,
-            probe,
-        )
-        .await
-    });
-
-    timeout(Duration::from_secs(5), async {
-        while !entered.load(Ordering::SeqCst) {
-            sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .expect("sampler must reach delayed quiescence-start collection");
-
-    sleep(QUIESCENCE + Duration::from_millis(20)).await;
-    assert!(
-        !task.is_finished(),
-        "nominal quiescence must not elapse while quiescence-start collection is blocked"
+    let binary = workload_binary();
+    let iteration = execute_sampled_recorded_iteration_with_quiescence_and_probe(
+        &binary,
+        &database_url,
+        &root,
+        &campaign_id,
+        1,
+        SAMPLE_INTERVAL,
+        QUIESCENCE,
+        probe,
     );
+    tokio::pin!(iteration);
+
+    tokio::select! {
+        result = &mut iteration => panic!("iteration finished before blocked collection: {result:?}"),
+        reached = timeout(TEST_TIMEOUT, entered.notified()) => {
+            reached.expect("sampler must reach delayed quiescence-start collection");
+        }
+    }
+
+    tokio::select! {
+        result = &mut iteration => panic!("iteration finished with collection blocked: {result:?}"),
+        () = sleep(QUIESCENCE + SAMPLE_INTERVAL) => {}
+    }
+    let before_release = read_samples(&root.join(&campaign_id).join("samples.jsonl"));
+    assert!(!before_release
+        .iter()
+        .any(|sample| sample["sample_kind"] == "quiescence-start"));
 
     let released_at = Instant::now();
-    release.store(true, Ordering::SeqCst);
-    let result = timeout(Duration::from_secs(10), task)
+    release_tx.send(()).expect("release delayed collection");
+    let result = timeout(TEST_TIMEOUT, &mut iteration)
         .await
         .expect("sampled iteration must finish after releasing collection")
-        .expect("join sampled iteration")
         .expect("execute sampled iteration");
     assert!(
         released_at.elapsed() >= QUIESCENCE,
@@ -169,6 +169,16 @@ async fn quiescence_clock_starts_after_persisted_start_sample() {
         "45 ms quiescence at 10 ms interval must retain multiple real periodic samples"
     );
     assert!(periodic.iter().all(|index| *index > start && *index < end));
+    let start_timestamp = samples[start]["timestamp_unix_nanos_utc"]
+        .as_u64()
+        .expect("start sample timestamp");
+    let end_timestamp = samples[end]["timestamp_unix_nanos_utc"]
+        .as_u64()
+        .expect("end sample timestamp");
+    assert!(
+        u128::from(end_timestamp.saturating_sub(start_timestamp)) >= QUIESCENCE.as_nanos(),
+        "persisted start/end samples must span the requested quiescence duration"
+    );
 
     fs::remove_dir_all(root).expect("remove delayed quiescence evidence");
 }
@@ -190,7 +200,7 @@ async fn quiescence_collection_failure_releases_waiter_and_preserves_root_cause(
     });
 
     let error = timeout(
-        Duration::from_secs(10),
+        TEST_TIMEOUT,
         execute_sampled_recorded_iteration_with_quiescence_and_probe(
             &workload_binary(),
             &database_url,
