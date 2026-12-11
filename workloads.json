@@ -9,20 +9,6 @@
       }
     },
     {
-      "name": "payment-reconciliation-postgres",
-      "path": "payment-reconciliation-postgres",
-      "msrv": {
-        "declared": true
-      }
-    },
-    {
-      "name": "payment-recovery-postgres",
-      "path": "payment-recovery-postgres",
-      "msrv": {
-        "declared": true
-      }
-    },
-    {
       "name": "postgres-local-partition",
       "path": "postgres-local-partition",
       "msrv": {
@@ -47,10 +33,5 @@
       }
     }
   ],
-  "reserved_top_level_cargo_projects": [
-    {
-      "path": "payment-reference",
-      "reason": "reference payment-system scaffold that creates external business state for later OxideBatch workloads; it is not itself an OxideBatch validation subject until an exact published OxideBatch consumer is activated"
-    }
-  ]
+  "reserved_top_level_cargo_projects": []
 }

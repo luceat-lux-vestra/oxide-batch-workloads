@@ -28,8 +28,7 @@ missing framework-neutral contract.
 
 ## PostgreSQL Compose upgrades and retained state
 
-The five standalone workload Compose manifests (CSV, PostgreSQL-to-PostgreSQL,
-local partition, payment recovery, and payment reconciliation) declare their
+The registered standalone workload Compose manifests declare their
 current database image versions in their respective `docker-compose.yml` files.
 Native Dependabot owns image updates; retained campaign reports name the actual
 historical environment and are not relabelled when the image changes.
@@ -63,10 +62,6 @@ the image or the mount path does not migrate that cluster.
   project. Some CI scripts intentionally destroy their disposable qualification
   volumes; use those scripts only with an isolated disposable environment,
   never an existing retained-state project.
-
-The separate payment-reference multi-service deployment has coupled provider,
-schema, image and evidence inputs; use its own deployment and migration
-contract rather than applying the standalone steps to that stack.
 
 ## Workloads
 

@@ -125,14 +125,13 @@ class WorkflowIsolationTests(unittest.TestCase):
             "jberet_crash": "false",
             "pr4_semantic": "false",
             "governance": "false",
-            "payment_reference_runtime": "false",
             "codeql_runtime_classification_outcome": "success",
             "codeql_runtime_required": "false",
         }
         needs["discover"]["outputs"] = outputs
         for job in ("jberet-clean-qualification", "jberet-crash-qualification",
                     "pr4-semantic-qualification", "repository-governance-policy",
-                    "payment-reference-runtime", "codeql-runtime"):
+                    "codeql-runtime"):
             needs[job]["result"] = "skipped"
         if event == "workflow_dispatch":
             needs["dependency-review"]["result"] = "skipped"
