@@ -34,8 +34,7 @@ run_ci_stage() {
   python3 benchmark/test_baseline.py
 
   echo "guard: no unguarded unwrap/expect on the production path"
-  if grep -rnE '\.(unwrap|expect)\(' src/ \
-      | grep -v 'fixed calendar date is always valid'; then
+  if grep -rnE '\.(unwrap|expect)\(' src/; then
     echo "::error::found .unwrap()/.expect() outside the documented exception in src/" >&2
     exit 1
   fi

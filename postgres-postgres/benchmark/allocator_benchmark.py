@@ -478,7 +478,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "environment": environment,
         "canonical_geometry": canonical,
         "claim_scope": (
-            "same-host-relative-observational"
+            "same-host-relative-current-matrix"
             if canonical
             else "diagnostic-noncanonical"
         ),

@@ -365,3 +365,12 @@ dashboard/metrics/tracing backend, retry/skip policy extension, graceful
 `SIGTERM` shutdown as an acceptance criterion, CRLF/BOM input, and any
 `oxide-batch` framework source change (findings above are reported, not
 patched here).
+
+### Timestamp dependency migration (#297)
+
+The current executable uses `time::OffsetDateTime` and SQLx `time` support.
+UTC normalization and the historical `+00:00` / 0, 3, 6 or 9 fractional-digit
+CSV/digest representation are preserved. RFC 3339 leap seconds and timestamps
+outside the supported `time` range are rejected, not silently normalized.
+PostgreSQL `TIMESTAMPTZ` retains its microsecond resolution. Historical retained
+validation records remain bound to their original source and lockfile.

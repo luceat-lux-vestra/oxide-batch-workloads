@@ -1494,3 +1494,14 @@ For registry-wired allocators, native snapshots are retained at `post-run`, `pos
 Phase 5B uses the 1,000,000-row Phase 4 workload geometry specifically to generate sustained real allocation/free churn. `job::run` also recomputes the streaming source digest on every cycle; that is part of the production workload path and intentionally contributes to allocation pressure rather than being removed for the profiler.
 
 This lane is not benchmark timing and it does not replace Phase 4 peak-memory measurements. It samples process memory at semantic boundaries to answer whether the post-cleanup/post-idle baseline stabilizes, drifts, or steps upward while the allocator process remains alive. Rising RSS/PSS is evidence to investigate, not by itself a leak verdict. Phase 5A remains the independent semantic-verifier lane; Phase 5B enforces successful execution plus exact projection cardinality so the additional churn instrumentation does not pretend to be a second independent correctness oracle.
+
+## Post-campaign candidate retirement (#297)
+
+The current executable matrix retains system, jemalloc, mimalloc and snmalloc.
+TCMalloc is retired from execution: its observed #323 timing benefit was not
+material, its RSS cost was higher, and its build dependency chain resolves
+unmaintained chrono. Original five-candidate #266/#323 evidence is unchanged.
+Use `profile_manifest.py --historical <manifest>` for retained evidence; the
+original five-candidate analysis uses the frozen historical registry. New runs
+use the active registry and a distinct current-matrix claim scope. Historical
+statements above describe their original subjects, not current build options.

@@ -6,7 +6,7 @@
 //! Fail-fast, no skip policy (spec ss28): any invalid value is a typed
 //! `ProcessorError`, which rolls back the current chunk and fails the job.
 
-use chrono::{DateTime, Utc};
+use crate::timestamp;
 use oxide_batch::item_components::DelimitedRecord;
 use oxide_batch::{FailureCategory, ProcessContext, ProcessOutcome, ProcessorError};
 
@@ -60,15 +60,14 @@ impl oxide_batch::ItemProcessor<DelimitedRecord, CustomerRow> for CustomerRowPro
             .parse()
             .map_err(|_| reject("amount"))?;
         let created_at_field = item.get(4).ok_or_else(|| reject("created_at"))?;
-        let created_at: DateTime<Utc> =
-            created_at_field.parse().map_err(|_| reject("created_at"))?;
+        let created_at = timestamp::parse(created_at_field).map_err(|_| reject("created_at"))?;
 
         Ok(ProcessOutcome::Item(CustomerRow {
             customer_id,
             name,
             email,
             amount,
-            created_at_rfc3339: created_at.to_rfc3339(),
+            created_at_rfc3339: timestamp::canonical(created_at),
         }))
     }
 }

@@ -3,6 +3,7 @@ mod generator;
 mod hex;
 mod job;
 mod processor;
+mod timestamp;
 mod verify;
 mod writer;
 

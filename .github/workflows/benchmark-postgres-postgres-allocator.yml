@@ -100,7 +100,7 @@ jobs:
           expected = {candidate["identity"] for candidate in allocator_registry.qualified_active_candidates(allocator_registry.load_registry(), target)}
           assert summary["schema"] == "oxide-batch-allocator-benchmark-summary/v1"
           assert summary["canonical_geometry"] is canonical
-          assert summary["claim_scope"] == ("same-host-relative-observational" if canonical else "diagnostic-noncanonical")
+          assert summary["claim_scope"] == ("same-host-relative-current-matrix" if canonical else "diagnostic-noncanonical")
           assert set(summary["allocators"]) == expected
           assert set(summary["readers"]) == {"cursor", "paging"}
           count = 7 if canonical else 1

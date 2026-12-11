@@ -13,7 +13,6 @@ on:
           - jemalloc
           - mimalloc
           - snmalloc
-          - tcmalloc
       reader:
         description: PostgreSQL reader mode to profile
         required: true

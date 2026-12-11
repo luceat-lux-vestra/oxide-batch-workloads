@@ -711,7 +711,7 @@ def run_campaign(args: argparse.Namespace) -> dict[str, Any]:
             "process-local allocator state ends when each workload child exits",
             "PostgreSQL, OxideBatch metadata, and filesystem state persist across the explicit idle interval",
             "allocator-native payloads retain native semantics and are not normalized into a synthetic fragmentation score",
-            "system and tcmalloc remain explicitly not-wired for allocator-native numeric telemetry in the current registry",
+            "system remains explicitly not-wired for allocator-native numeric telemetry in the current registry",
             "rising RSS alone is not a leak verdict",
             "OxideBatch 0.7.0 observations must not be generalized to later releases",
         ],

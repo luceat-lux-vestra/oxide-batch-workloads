@@ -154,9 +154,6 @@ async fn cleanup_projection(pool: &sqlx::PgPool, import_name: &str) -> Result<u6
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> Result<()> {
-    let _allocator_background_actions =
-        postgres_postgres::allocator::initialize_selected_allocator();
-
     let cli = Cli::parse();
     validate_cli(&cli)?;
 

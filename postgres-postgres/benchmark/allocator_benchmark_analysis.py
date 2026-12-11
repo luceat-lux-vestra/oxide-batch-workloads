@@ -214,7 +214,7 @@ def audit_sample(
         fail(f"measured repetition out of range: {relative}")
 
     manifest = load_json(manifest_path)
-    profile_manifest.validate_manifest(manifest)
+    profile_manifest.validate_manifest(manifest, historical=True)
     if manifest.get("campaign") != CAMPAIGN or manifest.get("lane") != "benchmark":
         fail(f"manifest campaign/lane mismatch: {relative}")
 

@@ -285,6 +285,21 @@ class TargetedRecoveryTests(unittest.TestCase):
         return self.git("rev-parse", "HEAD").strip()
 
     @unittest.skipUnless(shutil.which("git"), "Git is required")
+    def test_checkout_root_accepts_symlink_alias_but_rejects_subdirectory(self):
+        head = self.init_git()
+        with tempfile.TemporaryDirectory() as directory:
+            alias = pathlib.Path(directory) / "checkout-alias"
+            alias.symlink_to(self.root.resolve(), target_is_directory=True)
+            self.assertNotEqual(alias, alias.resolve())
+            self.assertEqual(cargo_locks.require_clean_checkout(alias), head)
+            with self.assertRaisesRegex(cargo_locks.CargoLockError, "Git repository root"):
+                cargo_locks.require_clean_checkout(alias / "alpha")
+            dirty = self.root / "untracked"
+            dirty.touch()
+            with self.assertRaisesRegex(cargo_locks.CargoLockError, "clean checkout"):
+                cargo_locks.require_clean_checkout(alias)
+
+    @unittest.skipUnless(shutil.which("git"), "Git is required")
     def test_inherited_git_context_cannot_redirect_recovery_or_fixture(self):
         other = self.root.parent / (self.root.name + "-other")
         other.mkdir()

@@ -26,10 +26,10 @@ class ProfileSmokeTests(unittest.TestCase):
             profile_smoke.cargo_build_args("snmalloc")[-2:],
             ["--features", "allocator-snmalloc"],
         )
-        self.assertEqual(
-            profile_smoke.cargo_build_args("tcmalloc")[-2:],
-            ["--features", "allocator-tcmalloc"],
-        )
+        with self.assertRaisesRegex(ValueError, "not active"):
+            profile_smoke.cargo_build_args("tcmalloc")
+        with self.assertRaisesRegex(ValueError, "not active"):
+            profile_smoke.allocator_record("tcmalloc")
 
     def test_allocator_records_match_manifest_contract(self) -> None:
         for allocator in profile_smoke.ALLOCATORS:
