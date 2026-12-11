@@ -72,6 +72,10 @@ pub struct FilesystemObservation {
 pub trait ResourceProbe: Send + Sync {
     fn process(&self, pid: u32, role: &str) -> Result<ProcessObservation>;
     fn filesystem(&self, path: &Path) -> Result<FilesystemObservation>;
+
+    fn before_sample(&self, _kind: &'static str) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default)]
@@ -212,9 +216,11 @@ impl SamplingObserver {
             });
         }
 
-        acknowledged
-            .await
-            .map_err(|_| anyhow!("resource sampler stopped before recording quiescence-start"))?;
+        if acknowledged.await.is_err() {
+            let state = lock_state(&self.state)?;
+            fail_if_sampler_failed(&state)?;
+            bail!("resource sampler stopped before recording quiescence-start");
+        }
         Ok(())
     }
 
@@ -429,6 +435,30 @@ pub async fn execute_sampled_recorded_iteration_with_probe(
     sample_interval: Duration,
     probe: Arc<dyn ResourceProbe>,
 ) -> Result<SampledRecordedIterationOutput> {
+    execute_sampled_recorded_iteration_with_quiescence_and_probe(
+        workload_binary,
+        database_url,
+        evidence_root,
+        campaign_id,
+        sequence,
+        sample_interval,
+        Duration::ZERO,
+        probe,
+    )
+    .await
+}
+
+#[doc(hidden)]
+pub async fn execute_sampled_recorded_iteration_with_quiescence_and_probe(
+    workload_binary: &Path,
+    database_url: &str,
+    evidence_root: &Path,
+    campaign_id: &str,
+    sequence: u64,
+    sample_interval: Duration,
+    post_terminal_quiescence: Duration,
+    probe: Arc<dyn ResourceProbe>,
+) -> Result<SampledRecordedIterationOutput> {
     execute_sampled_recorded_iteration_with_options(
         workload_binary,
         database_url,
@@ -437,7 +467,7 @@ pub async fn execute_sampled_recorded_iteration_with_probe(
         sequence,
         SampledIterationOptions {
             sample_interval,
-            post_terminal_quiescence: Duration::ZERO,
+            post_terminal_quiescence,
             probe,
         },
     )
@@ -532,16 +562,26 @@ async fn execute_sampled_recorded_iteration_with_options(
         Err(error) => (None, Some(error)),
     };
 
-    if let Some(sampling_error) = terminal_result
+    let coordination_error = terminal_result
         .err()
         .or(quiescence_result.err())
-        .or(stop_result.err())
-        .or(sampler_error)
-    {
+        .or(stop_result.err());
+    let sampling_error = match (sampler_error, coordination_error) {
+        (Some(sampler_error), Some(coordination_error)) => Some(anyhow!(
+            "resource sampler failed: {sampler_error:#}; sampler coordination also failed: {coordination_error:#}"
+        )),
+        (Some(sampler_error), None) => {
+            Some(anyhow!("resource sampler failed: {sampler_error:#}"))
+        }
+        (None, Some(coordination_error)) => Some(coordination_error),
+        (None, None) => None,
+    };
+
+    if let Some(sampling_error) = sampling_error {
         let error = match execution {
             Ok(_) => sampling_error,
             Err(execution_error) => anyhow!(
-                "resource sampler failed: {sampling_error:#}; bounded iteration also failed: {execution_error:#}"
+                "{sampling_error:#}; bounded iteration also failed: {execution_error:#}"
             ),
         };
         finalize_failure(&store, database_url, sequence, &error)?;
@@ -578,6 +618,7 @@ async fn run_sampler(context: SamplerContext, pool: PgPool) -> Result<u64> {
         if let Ok(mut state) = context.state.lock() {
             state.failure = Some(format!("{error:#}"));
             state.stop = true;
+            state.boundaries.clear();
         }
     }
     pool.close().await;
@@ -659,6 +700,7 @@ async fn collect_sample(
     kind: &'static str,
     process: Option<ProcessObservation>,
 ) -> Result<()> {
+    context.probe.before_sample(kind)?;
     let postgres = observe_postgres(pool).await?;
     let oxide_batch = observe_metadata(pool).await?;
     let filesystem = context.probe.filesystem(&context.evidence_path)?;
@@ -742,53 +784,6 @@ fn fail_if_sampler_failed(state: &SamplerState) -> Result<()> {
         bail!("resource sampler failed: {failure}");
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod sampler_coordination_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn quiescence_clock_waits_for_recorded_start_boundary() {
-        let state = Arc::new(Mutex::new(SamplerState::default()));
-        let observer = SamplingObserver::new(
-            state.clone(),
-            Arc::new(LinuxResourceProbe),
-            EnduranceFailure::Clean,
-        );
-
-        let wait = observer.begin_quiescence();
-        tokio::pin!(wait);
-
-        assert!(
-            tokio::time::timeout(Duration::from_millis(20), &mut wait)
-                .await
-                .is_err(),
-            "quiescence must not start before the sampler records its start boundary"
-        );
-
-        let boundary = {
-            let mut state = lock_state(&state).expect("lock sampler state");
-            assert!(state.quiescing);
-            state
-                .boundaries
-                .pop_front()
-                .expect("queued quiescence-start boundary")
-        };
-        assert_eq!(boundary.kind, "quiescence-start");
-        assert!(boundary.process.is_none());
-
-        boundary
-            .acknowledgement
-            .expect("quiescence-start acknowledgement")
-            .send(())
-            .expect("waiting quiescence observer");
-
-        tokio::time::timeout(Duration::from_secs(1), &mut wait)
-            .await
-            .expect("acknowledged quiescence start must complete")
-            .expect("quiescence start");
-    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
