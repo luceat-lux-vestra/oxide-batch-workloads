@@ -396,10 +396,11 @@ pub async fn execute_sampled_recorded_iteration(
     .await
 }
 
-struct SampledIterationOptions {
-    sample_interval: Duration,
-    post_terminal_quiescence: Duration,
-    probe: Arc<dyn ResourceProbe>,
+/// Configuration for a sampled iteration, including the resource observation provider.
+pub struct SampledIterationOptions {
+    pub sample_interval: Duration,
+    pub post_terminal_quiescence: Duration,
+    pub probe: Arc<dyn ResourceProbe>,
 }
 
 pub async fn execute_sampled_recorded_iteration_with_quiescence(
@@ -435,30 +436,6 @@ pub async fn execute_sampled_recorded_iteration_with_probe(
     sample_interval: Duration,
     probe: Arc<dyn ResourceProbe>,
 ) -> Result<SampledRecordedIterationOutput> {
-    execute_sampled_recorded_iteration_with_quiescence_and_probe(
-        workload_binary,
-        database_url,
-        evidence_root,
-        campaign_id,
-        sequence,
-        sample_interval,
-        Duration::ZERO,
-        probe,
-    )
-    .await
-}
-
-#[doc(hidden)]
-pub async fn execute_sampled_recorded_iteration_with_quiescence_and_probe(
-    workload_binary: &Path,
-    database_url: &str,
-    evidence_root: &Path,
-    campaign_id: &str,
-    sequence: u64,
-    sample_interval: Duration,
-    post_terminal_quiescence: Duration,
-    probe: Arc<dyn ResourceProbe>,
-) -> Result<SampledRecordedIterationOutput> {
     execute_sampled_recorded_iteration_with_options(
         workload_binary,
         database_url,
@@ -467,14 +444,15 @@ pub async fn execute_sampled_recorded_iteration_with_quiescence_and_probe(
         sequence,
         SampledIterationOptions {
             sample_interval,
-            post_terminal_quiescence,
+            post_terminal_quiescence: Duration::ZERO,
             probe,
         },
     )
     .await
 }
 
-async fn execute_sampled_recorded_iteration_with_options(
+/// Execute a recorded iteration with explicit sampling configuration.
+pub async fn execute_sampled_recorded_iteration_with_options(
     workload_binary: &Path,
     database_url: &str,
     evidence_root: &Path,

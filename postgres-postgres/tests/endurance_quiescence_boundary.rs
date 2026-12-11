@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use anyhow::Result;
 use postgres_postgres::endurance::sampling::{
-    execute_sampled_recorded_iteration_with_quiescence_and_probe, FilesystemObservation,
-    LinuxResourceProbe, ProcessObservation, ResourceProbe,
+    execute_sampled_recorded_iteration_with_options, FilesystemObservation, LinuxResourceProbe,
+    ProcessObservation, ResourceProbe, SampledIterationOptions,
 };
 use postgres_postgres::endurance::CANONICAL_SEED;
 use serde_json::Value;
@@ -110,15 +110,17 @@ async fn quiescence_clock_starts_after_persisted_start_sample() {
     });
 
     let binary = workload_binary();
-    let iteration = execute_sampled_recorded_iteration_with_quiescence_and_probe(
+    let iteration = execute_sampled_recorded_iteration_with_options(
         &binary,
         &database_url,
         &root,
         &campaign_id,
         1,
-        SAMPLE_INTERVAL,
-        QUIESCENCE,
-        probe,
+        SampledIterationOptions {
+            sample_interval: SAMPLE_INTERVAL,
+            post_terminal_quiescence: QUIESCENCE,
+            probe,
+        },
     );
     tokio::pin!(iteration);
 
@@ -180,7 +182,7 @@ async fn quiescence_clock_starts_after_persisted_start_sample() {
         "persisted start/end samples must span the requested quiescence duration"
     );
 
-    fs::remove_dir_all(root).expect("remove delayed quiescence evidence");
+    fs::remove_dir_all(&root).expect("remove delayed quiescence evidence");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -201,15 +203,17 @@ async fn quiescence_collection_failure_releases_waiter_and_preserves_root_cause(
 
     let error = timeout(
         TEST_TIMEOUT,
-        execute_sampled_recorded_iteration_with_quiescence_and_probe(
+        execute_sampled_recorded_iteration_with_options(
             &workload_binary(),
             &database_url,
             &root,
             &campaign_id,
             1,
-            SAMPLE_INTERVAL,
-            QUIESCENCE,
-            probe,
+            SampledIterationOptions {
+                sample_interval: SAMPLE_INTERVAL,
+                post_terminal_quiescence: QUIESCENCE,
+                probe,
+            },
         ),
     )
     .await
