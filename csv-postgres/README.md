@@ -370,7 +370,8 @@ patched here).
 
 The current executable uses `time::OffsetDateTime` and SQLx `time` support.
 UTC normalization and the historical `+00:00` / 0, 3, 6 or 9 fractional-digit
-CSV/digest representation are preserved. RFC 3339 leap seconds and timestamps
+CSV/digest representation are preserved. Accepted date/time separators are
+`T`, `t`, and ASCII space; other separators are rejected. RFC 3339 leap seconds and timestamps
 outside the supported `time` range are rejected, not silently normalized.
 PostgreSQL `TIMESTAMPTZ` retains its microsecond resolution. Historical retained
 validation records remain bound to their original source and lockfile.

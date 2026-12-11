@@ -3,6 +3,11 @@
 use time::{format_description::well_known::Rfc3339, OffsetDateTime, UtcOffset};
 
 pub fn parse(value: &str) -> Result<OffsetDateTime, &'static str> {
+    // The time parser consumes a separator byte without validating its value.
+    // Preserve the accepted date/time separators; reject malformed input.
+    if !matches!(value.as_bytes().get(10), Some(b'T' | b't' | b' ')) {
+        return Err("invalid RFC3339 date/time separator");
+    }
     // time's RFC3339 parser can normalize leap seconds to 59.999999999.
     // Reject them explicitly rather than silently changing the instant.
     if value
@@ -56,6 +61,8 @@ mod tests {
     fn historical_timestamp_spelling_and_offsets() -> Result<(), &'static str> {
         for (input, expected) in [
             ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00+00:00"),
+            ("2026-01-01t00:00:00Z", "2026-01-01T00:00:00+00:00"),
+            ("2026-01-01 00:00:00Z", "2026-01-01T00:00:00+00:00"),
             ("2026-01-01T09:00:00+09:00", "2026-01-01T00:00:00+00:00"),
             ("2025-12-31T19:00:00-05:00", "2026-01-01T00:00:00+00:00"),
             ("2026-01-01T00:00:00.1Z", "2026-01-01T00:00:00.100+00:00"),
@@ -79,6 +86,11 @@ mod tests {
     fn malformed_or_unrepresentable_timestamps_rejected() {
         for input in [
             "2026-02-30T00:00:00Z",
+            "2026-01-01X00:00:00Z",
+            "2026-01-01_00:00:00Z",
+            "2026-01-01\t00:00:00Z",
+            "2026-01-01é00:00:00Z",
+            "2026-01-01",
             "2026-01-01T00:00:00",
             "2016-12-31T23:59:60Z",
             "0000-01-01T00:00:00+01:00",
