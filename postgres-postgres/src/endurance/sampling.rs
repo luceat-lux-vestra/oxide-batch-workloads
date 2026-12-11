@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, Instant};
 
@@ -146,6 +147,7 @@ struct ProcessTarget {
 struct BoundaryRequest {
     kind: &'static str,
     process: Option<ProcessObservation>,
+    acknowledgement: Option<oneshot::Sender<()>>,
 }
 
 #[derive(Debug, Default)]
@@ -192,18 +194,27 @@ impl SamplingObserver {
                 "terminal-failure"
             },
             process: None,
+            acknowledgement: None,
         });
         Ok(())
     }
 
-    fn begin_quiescence(&self) -> Result<()> {
-        let mut state = lock_state(&self.state)?;
-        fail_if_sampler_failed(&state)?;
-        state.quiescing = true;
-        state.boundaries.push_back(BoundaryRequest {
-            kind: "quiescence-start",
-            process: None,
-        });
+    async fn begin_quiescence(&self) -> Result<()> {
+        let (acknowledge, acknowledged) = oneshot::channel();
+        {
+            let mut state = lock_state(&self.state)?;
+            fail_if_sampler_failed(&state)?;
+            state.quiescing = true;
+            state.boundaries.push_back(BoundaryRequest {
+                kind: "quiescence-start",
+                process: None,
+                acknowledgement: Some(acknowledge),
+            });
+        }
+
+        acknowledged
+            .await
+            .map_err(|_| anyhow!("resource sampler stopped before recording quiescence-start"))?;
         Ok(())
     }
 
@@ -213,6 +224,7 @@ impl SamplingObserver {
         state.boundaries.push_back(BoundaryRequest {
             kind: "quiescence-end",
             process: None,
+            acknowledgement: None,
         });
         state.quiescing = false;
         Ok(())
@@ -240,6 +252,7 @@ impl SamplingObserver {
         state.boundaries.push_back(BoundaryRequest {
             kind: "process-role-start",
             process: Some(process),
+            acknowledgement: None,
         });
         Ok(())
     }
@@ -263,9 +276,11 @@ impl SamplingObserver {
             .transpose()?;
         let mut state = lock_state(&self.state)?;
         fail_if_sampler_failed(&state)?;
-        state
-            .boundaries
-            .push_back(BoundaryRequest { kind, process });
+        state.boundaries.push_back(BoundaryRequest {
+            kind,
+            process,
+            acknowledgement: None,
+        });
         Ok(())
     }
 
@@ -278,6 +293,7 @@ impl SamplingObserver {
         state.boundaries.push_back(BoundaryRequest {
             kind,
             process: None,
+            acknowledgement: None,
         });
         Ok(())
     }
@@ -500,7 +516,7 @@ async fn execute_sampled_recorded_iteration_with_options(
     let terminal_result = observer.enqueue_terminal(execution.is_ok());
     let quiescence_result =
         if execution.is_ok() && terminal_result.is_ok() && !post_terminal_quiescence.is_zero() {
-            let begin_result = observer.begin_quiescence();
+            let begin_result = observer.begin_quiescence().await;
             if begin_result.is_ok() {
                 sleep(post_terminal_quiescence).await;
                 observer.end_quiescence()
@@ -586,8 +602,16 @@ async fn run_sampler_inner(context: &SamplerContext, pool: &PgPool) -> Result<u6
         };
 
         for boundary in boundaries {
-            collect_sample(context, pool, boundary.kind, boundary.process).await?;
+            let BoundaryRequest {
+                kind,
+                process,
+                acknowledgement,
+            } = boundary;
+            collect_sample(context, pool, kind, process).await?;
             samples_written += 1;
+            if let Some(acknowledgement) = acknowledgement {
+                let _ = acknowledgement.send(());
+            }
         }
 
         let now = Instant::now();
@@ -718,6 +742,53 @@ fn fail_if_sampler_failed(state: &SamplerState) -> Result<()> {
         bail!("resource sampler failed: {failure}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod sampler_coordination_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn quiescence_clock_waits_for_recorded_start_boundary() {
+        let state = Arc::new(Mutex::new(SamplerState::default()));
+        let observer = SamplingObserver::new(
+            state.clone(),
+            Arc::new(LinuxResourceProbe),
+            EnduranceFailure::Clean,
+        );
+
+        let wait = observer.begin_quiescence();
+        tokio::pin!(wait);
+
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), &mut wait)
+                .await
+                .is_err(),
+            "quiescence must not start before the sampler records its start boundary"
+        );
+
+        let boundary = {
+            let mut state = lock_state(&state).expect("lock sampler state");
+            assert!(state.quiescing);
+            state
+                .boundaries
+                .pop_front()
+                .expect("queued quiescence-start boundary")
+        };
+        assert_eq!(boundary.kind, "quiescence-start");
+        assert!(boundary.process.is_none());
+
+        boundary
+            .acknowledgement
+            .expect("quiescence-start acknowledgement")
+            .send(())
+            .expect("waiting quiescence observer");
+
+        tokio::time::timeout(Duration::from_secs(1), &mut wait)
+            .await
+            .expect("acknowledged quiescence start must complete")
+            .expect("quiescence start");
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
