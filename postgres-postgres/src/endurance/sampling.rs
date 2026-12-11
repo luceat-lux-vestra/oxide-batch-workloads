@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
+use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, Instant};
 
@@ -71,6 +73,11 @@ pub struct FilesystemObservation {
 pub trait ResourceProbe: Send + Sync {
     fn process(&self, pid: u32, role: &str) -> Result<ProcessObservation>;
     fn filesystem(&self, path: &Path) -> Result<FilesystemObservation>;
+
+    /// Allow asynchronous coordination before collecting an observation.
+    fn before_sample(&self, _kind: &'static str) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -146,6 +153,7 @@ struct ProcessTarget {
 struct BoundaryRequest {
     kind: &'static str,
     process: Option<ProcessObservation>,
+    acknowledgement: Option<oneshot::Sender<()>>,
 }
 
 #[derive(Debug, Default)]
@@ -192,18 +200,29 @@ impl SamplingObserver {
                 "terminal-failure"
             },
             process: None,
+            acknowledgement: None,
         });
         Ok(())
     }
 
-    fn begin_quiescence(&self) -> Result<()> {
-        let mut state = lock_state(&self.state)?;
-        fail_if_sampler_failed(&state)?;
-        state.quiescing = true;
-        state.boundaries.push_back(BoundaryRequest {
-            kind: "quiescence-start",
-            process: None,
-        });
+    async fn begin_quiescence(&self) -> Result<()> {
+        let (acknowledge, acknowledged) = oneshot::channel();
+        {
+            let mut state = lock_state(&self.state)?;
+            fail_if_sampler_failed(&state)?;
+            state.quiescing = true;
+            state.boundaries.push_back(BoundaryRequest {
+                kind: "quiescence-start",
+                process: None,
+                acknowledgement: Some(acknowledge),
+            });
+        }
+
+        if acknowledged.await.is_err() {
+            let state = lock_state(&self.state)?;
+            fail_if_sampler_failed(&state)?;
+            bail!("resource sampler stopped before recording quiescence-start");
+        }
         Ok(())
     }
 
@@ -213,6 +232,7 @@ impl SamplingObserver {
         state.boundaries.push_back(BoundaryRequest {
             kind: "quiescence-end",
             process: None,
+            acknowledgement: None,
         });
         state.quiescing = false;
         Ok(())
@@ -240,6 +260,7 @@ impl SamplingObserver {
         state.boundaries.push_back(BoundaryRequest {
             kind: "process-role-start",
             process: Some(process),
+            acknowledgement: None,
         });
         Ok(())
     }
@@ -263,9 +284,11 @@ impl SamplingObserver {
             .transpose()?;
         let mut state = lock_state(&self.state)?;
         fail_if_sampler_failed(&state)?;
-        state
-            .boundaries
-            .push_back(BoundaryRequest { kind, process });
+        state.boundaries.push_back(BoundaryRequest {
+            kind,
+            process,
+            acknowledgement: None,
+        });
         Ok(())
     }
 
@@ -278,6 +301,7 @@ impl SamplingObserver {
         state.boundaries.push_back(BoundaryRequest {
             kind,
             process: None,
+            acknowledgement: None,
         });
         Ok(())
     }
@@ -374,10 +398,11 @@ pub async fn execute_sampled_recorded_iteration(
     .await
 }
 
-struct SampledIterationOptions {
-    sample_interval: Duration,
-    post_terminal_quiescence: Duration,
-    probe: Arc<dyn ResourceProbe>,
+/// Configuration for a sampled iteration, including the resource observation provider.
+pub struct SampledIterationOptions {
+    pub sample_interval: Duration,
+    pub post_terminal_quiescence: Duration,
+    pub probe: Arc<dyn ResourceProbe>,
 }
 
 pub async fn execute_sampled_recorded_iteration_with_quiescence(
@@ -428,7 +453,8 @@ pub async fn execute_sampled_recorded_iteration_with_probe(
     .await
 }
 
-async fn execute_sampled_recorded_iteration_with_options(
+/// Execute a recorded iteration with explicit sampling configuration.
+pub async fn execute_sampled_recorded_iteration_with_options(
     workload_binary: &Path,
     database_url: &str,
     evidence_root: &Path,
@@ -500,7 +526,7 @@ async fn execute_sampled_recorded_iteration_with_options(
     let terminal_result = observer.enqueue_terminal(execution.is_ok());
     let quiescence_result =
         if execution.is_ok() && terminal_result.is_ok() && !post_terminal_quiescence.is_zero() {
-            let begin_result = observer.begin_quiescence();
+            let begin_result = observer.begin_quiescence().await;
             if begin_result.is_ok() {
                 sleep(post_terminal_quiescence).await;
                 observer.end_quiescence()
@@ -516,17 +542,27 @@ async fn execute_sampled_recorded_iteration_with_options(
         Err(error) => (None, Some(error)),
     };
 
-    if let Some(sampling_error) = terminal_result
+    let coordination_error = terminal_result
         .err()
         .or(quiescence_result.err())
-        .or(stop_result.err())
-        .or(sampler_error)
-    {
+        .or(stop_result.err());
+    let sampling_error = match (sampler_error, coordination_error) {
+        (Some(sampler_error), Some(coordination_error)) => Some(anyhow!(
+            "resource sampler failed: {sampler_error:#}; sampler coordination also failed: {coordination_error:#}"
+        )),
+        (Some(sampler_error), None) => {
+            Some(anyhow!("resource sampler failed: {sampler_error:#}"))
+        }
+        (None, Some(coordination_error)) => Some(coordination_error),
+        (None, None) => None,
+    };
+
+    if let Some(sampling_error) = sampling_error {
         let error = match execution {
             Ok(_) => sampling_error,
-            Err(execution_error) => anyhow!(
-                "resource sampler failed: {sampling_error:#}; bounded iteration also failed: {execution_error:#}"
-            ),
+            Err(execution_error) => {
+                anyhow!("{sampling_error:#}; bounded iteration also failed: {execution_error:#}")
+            }
         };
         finalize_failure(&store, database_url, sequence, &error)?;
         return Err(error);
@@ -562,6 +598,7 @@ async fn run_sampler(context: SamplerContext, pool: PgPool) -> Result<u64> {
         if let Ok(mut state) = context.state.lock() {
             state.failure = Some(format!("{error:#}"));
             state.stop = true;
+            state.boundaries.clear();
         }
     }
     pool.close().await;
@@ -586,8 +623,16 @@ async fn run_sampler_inner(context: &SamplerContext, pool: &PgPool) -> Result<u6
         };
 
         for boundary in boundaries {
-            collect_sample(context, pool, boundary.kind, boundary.process).await?;
+            let BoundaryRequest {
+                kind,
+                process,
+                acknowledgement,
+            } = boundary;
+            collect_sample(context, pool, kind, process).await?;
             samples_written += 1;
+            if let Some(acknowledgement) = acknowledgement {
+                let _ = acknowledgement.send(());
+            }
         }
 
         let now = Instant::now();
@@ -635,6 +680,7 @@ async fn collect_sample(
     kind: &'static str,
     process: Option<ProcessObservation>,
 ) -> Result<()> {
+    context.probe.before_sample(kind).await?;
     let postgres = observe_postgres(pool).await?;
     let oxide_batch = observe_metadata(pool).await?;
     let filesystem = context.probe.filesystem(&context.evidence_path)?;
@@ -1113,5 +1159,122 @@ Swap:                  4 kB
         assert_eq!(metrics.thread_count, Some(2));
         assert_eq!(metrics.voluntary_context_switches, None);
         assert_eq!(metrics.nonvoluntary_context_switches, None);
+    }
+}
+
+#[cfg(test)]
+mod sampler_coordination_tests {
+    use super::*;
+    use std::future::{poll_fn, Future};
+    use std::task::Poll;
+
+    const TEST_TIMEOUT: Duration = Duration::from_secs(10);
+    const INJECTED_FAILURE: &str = "injected earlier boundary collection failure";
+
+    struct FailingEarlierBoundaryProbe {
+        entered: Mutex<Option<oneshot::Sender<()>>>,
+        release: Mutex<Option<oneshot::Receiver<()>>>,
+    }
+
+    impl ResourceProbe for FailingEarlierBoundaryProbe {
+        fn process(&self, _pid: u32, _role: &str) -> Result<ProcessObservation> {
+            bail!("unexpected process observation in boundary failure test")
+        }
+
+        fn filesystem(&self, _path: &Path) -> Result<FilesystemObservation> {
+            bail!("unexpected filesystem observation in boundary failure test")
+        }
+
+        fn before_sample(&self, kind: &'static str) -> BoxFuture<'_, Result<()>> {
+            Box::pin(async move {
+                anyhow::ensure!(kind == "terminal-success", "unexpected boundary {kind}");
+                let release = self
+                    .release
+                    .lock()
+                    .expect("lock release receiver")
+                    .take()
+                    .expect("earlier collection released once");
+                self.entered
+                    .lock()
+                    .expect("lock entered sender")
+                    .take()
+                    .expect("earlier boundary entered once")
+                    .send(())
+                    .map_err(|_| anyhow!("boundary test controller dropped"))?;
+                tokio::time::timeout(TEST_TIMEOUT, release)
+                    .await
+                    .context("wait for queued acknowledgement")?
+                    .context("queued acknowledgement controller dropped")?;
+                bail!("{INJECTED_FAILURE}")
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn earlier_collection_failure_drops_still_queued_acknowledgement() {
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let state = Arc::new(Mutex::new(SamplerState::default()));
+        let probe = Arc::new(FailingEarlierBoundaryProbe {
+            entered: Mutex::new(Some(entered_tx)),
+            release: Mutex::new(Some(release_rx)),
+        });
+        let observer = SamplingObserver::new(state.clone(), probe.clone(), EnduranceFailure::Clean);
+        observer
+            .enqueue_terminal(true)
+            .expect("enqueue earlier boundary");
+
+        // The injected failure occurs before the first database observation.
+        // A lazy pool permits exercising the real sampler without a database.
+        let pool = PgPoolOptions::new().connect_lazy_with(sqlx::postgres::PgConnectOptions::new());
+        let context = SamplerContext {
+            state: state.clone(),
+            probe,
+            samples_path: PathBuf::new(),
+            evidence_path: PathBuf::new(),
+            campaign_id: "queued-ack-test".to_owned(),
+            sequence: 1,
+            interval: Duration::from_millis(MIN_SAMPLE_INTERVAL_MILLIS),
+            interval_millis: MIN_SAMPLE_INTERVAL_MILLIS,
+        };
+        let mut sampler = SamplerTask::spawn(context, pool);
+        tokio::time::timeout(TEST_TIMEOUT, entered_rx)
+            .await
+            .expect("earlier collection reached probe")
+            .expect("earlier collection signalled entry");
+
+        let mut waiter = Box::pin(observer.begin_quiescence());
+        poll_fn(|cx| {
+            assert!(waiter.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        {
+            let state = lock_state(&state).expect("lock sampler state");
+            assert_eq!(state.boundaries.len(), 1);
+            let boundary = state.boundaries.front().expect("still-queued boundary");
+            assert_eq!(boundary.kind, "quiescence-start");
+            assert!(boundary.acknowledgement.is_some());
+        }
+
+        release_tx.send(()).expect("release earlier collection");
+        let error = tokio::time::timeout(TEST_TIMEOUT, waiter)
+            .await
+            .expect("queued acknowledgement must not deadlock")
+            .expect_err("failed sampler must reject acknowledgement");
+        assert!(format!("{error:#}").contains(INJECTED_FAILURE));
+        let error = tokio::time::timeout(TEST_TIMEOUT, sampler.join())
+            .await
+            .expect("sampler must stop")
+            .expect_err("earlier collection must fail");
+        assert!(format!("{error:#}").contains(INJECTED_FAILURE));
+
+        let state = lock_state(&state).expect("lock failed sampler state");
+        assert!(state.stop);
+        assert!(state.boundaries.is_empty());
+        assert!(state
+            .failure
+            .as_deref()
+            .is_some_and(|error| error.contains(INJECTED_FAILURE)));
     }
 }
