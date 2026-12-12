@@ -194,7 +194,7 @@ jobs:
 
       - name: Install maintained zizmor
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: zizmor
           checksum: true
@@ -348,7 +348,7 @@ jobs:
 
       - name: Install maintained sccache
         if: matrix.name == 'csv-postgres'
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: sccache
           checksum: true
@@ -678,7 +678,7 @@ jobs:
           persist-credentials: false
 
       - name: Install maintained cargo-deny
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-deny
           checksum: true
