@@ -17,9 +17,12 @@ zizmor --version
 # The current actionlint release does not yet parse GitHub's documented `$/...` self-repository
 # syntax for reusable workflow calls (rhysd/actionlint#711). Keep the canonical
 # GitHub syntax and suppress only that known parser diagnostic until upstream ships support.
-"$TOOLS_DIR/actionlint" \
-  -ignore 'reusable workflow call "\$/\.github/workflows/.+" at "uses" is not following the format' \
-  "$ROOT"/.github/workflows/*.yml
+# Share the production options with the rejection probe so a broadened
+# suppression cannot hide the very diagnostic used to qualify actionlint.
+actionlint_args=(
+  -ignore 'reusable workflow call "\$/\.github/workflows/.+" at "uses" is not following the format'
+)
+"$TOOLS_DIR/actionlint" "${actionlint_args[@]}" "$ROOT"/.github/workflows/*.yml
 zizmor --no-online-audits --format plain "$ROOT"/.github/workflows/
 
 # The actual scanner binaries can change with the managed toolchain or installer.
@@ -38,7 +41,7 @@ jobs:
 YAML
 
 actionlint_status=0
-actionlint_output="$("$TOOLS_DIR/actionlint" -no-color "$fixture_dir/unsafe.yml" 2>&1)" || actionlint_status=$?
+actionlint_output="$("$TOOLS_DIR/actionlint" "${actionlint_args[@]}" -no-color "$fixture_dir/unsafe.yml" 2>&1)" || actionlint_status=$?
 if [ "$actionlint_status" -eq 0 ] || ! grep -q 'runner-label' <<<"$actionlint_output"; then
   echo "actionlint negative control did not prove the expected finding" >&2
   printf '%s\n' "$actionlint_output" >&2
