@@ -22,4 +22,35 @@ zizmor --version
   "$ROOT"/.github/workflows/*.yml
 zizmor --no-online-audits --format plain "$ROOT"/.github/workflows/
 
+# The actual scanner binaries can change with the managed toolchain or installer.
+# Keep their minimal detection probes in this job, not a separate audit workflow.
+fixture_dir="$TOOLS_DIR/negative/.github/workflows"
+mkdir -p "$fixture_dir"
+cat > "$fixture_dir/unsafe.yml" <<'YAML'
+name: Deliberately Unsafe
+on: push
+permissions: write-all
+jobs:
+  unsafe:
+    runs-on: ubuntu-nonexistent-runner
+    steps:
+      - uses: actions/checkout@v4
+YAML
+
+actionlint_status=0
+actionlint_output="$("$TOOLS_DIR/actionlint" -no-color "$fixture_dir/unsafe.yml" 2>&1)" || actionlint_status=$?
+if [ "$actionlint_status" -eq 0 ] || ! grep -q 'runner-label' <<<"$actionlint_output"; then
+  echo "actionlint negative control did not prove the expected finding" >&2
+  printf '%s\n' "$actionlint_output" >&2
+  exit 1
+fi
+
+zizmor_status=0
+zizmor_output="$(zizmor --no-online-audits --format plain --no-progress "$fixture_dir" 2>&1)" || zizmor_status=$?
+if [ "$zizmor_status" -eq 0 ] || ! grep -q 'unpinned-uses' <<<"$zizmor_output"; then
+  echo "zizmor negative control did not prove the expected finding" >&2
+  printf '%s\n' "$zizmor_output" >&2
+  exit 1
+fi
+
 echo "workflow semantic/security scanners: PASS"
