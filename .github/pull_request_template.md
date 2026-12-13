@@ -47,3 +47,4 @@
 - [ ] Relevant locked Cargo checks and real integration tests were run or explicitly recorded as not applicable.
 - [ ] Exact final PR HEAD was reviewed; any HEAD movement invalidates prior final evidence.
 - [ ] Required CI is green for that exact final HEAD.
+- [ ] Relevant live repository settings were compared at merge preflight against [the repository settings policy](REPOSITORY_SETTINGS.md#current-readback-boundary); record verified controls, mismatches and unavailable privileged readback (unverified under #418), without implying a clean result.
