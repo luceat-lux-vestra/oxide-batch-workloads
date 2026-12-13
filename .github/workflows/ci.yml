@@ -736,7 +736,7 @@ jobs:
     name: Repository governance policy
     needs: discover
     if: ${{ needs.discover.outputs.governance == 'true' }}
-    uses: $/.github/workflows/hardening-drift-audit-policy.yml
+    uses: $/.github/workflows/governance-checks.yml
 
   # Read-only compatibility probe selected for CodeQL implementation changes.
   codeql-runtime:

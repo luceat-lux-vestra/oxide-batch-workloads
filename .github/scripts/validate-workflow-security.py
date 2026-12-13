@@ -140,21 +140,19 @@ def job_section(lines, job_name, next_job_name=None):
 
 
 def validate_audit_permission_boundaries(root=ROOT):
-    for filename in ("scheduled-supply-chain-audit.yml", "hardening-drift-audit.yml"):
-        path = root / ".github" / "workflows" / filename
-        if not path.exists():
-            if filename == "hardening-drift-audit.yml":
-                continue
-            fail(f"missing required workflow: {filename}")
-        lines = active_lines(path)
-        if "permissions: {}" not in [line.strip() for line in lines]:
-            fail(f"{filename} must default to no workflow permissions")
-        detect = "\n".join(job_section(lines, "detect", "report"))
-        report = "\n".join(job_section(lines, "report"))
-        if "issues: write" in detect:
-            fail(f"{filename} detection path must not have issues: write")
-        if "issues: write" not in report:
-            fail(f"{filename} reporting job must isolate issues: write")
+    filename = "scheduled-supply-chain-audit.yml"
+    path = root / ".github" / "workflows" / filename
+    if not path.exists():
+        fail(f"missing required workflow: {filename}")
+    lines = active_lines(path)
+    if "permissions: {}" not in [line.strip() for line in lines]:
+        fail(f"{filename} must default to no workflow permissions")
+    detect = "\n".join(job_section(lines, "detect", "report"))
+    report = "\n".join(job_section(lines, "report"))
+    if "issues: write" in detect:
+        fail(f"{filename} detection path must not have issues: write")
+    if "issues: write" not in report:
+        fail(f"{filename} reporting job must isolate issues: write")
 
 
 def load_structured_yaml(path):

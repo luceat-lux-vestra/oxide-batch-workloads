@@ -1,8 +1,6 @@
 # Repository settings hardening
 
-This document records the expected live repository controls for issue #37 and
-defines which controls can be audited automatically by #38 without adding a
-high-privilege credential. The machine-readable source of truth is
+This document records expected live repository controls for issue #37. The recurring #38 hardening drift audit is retired under #441. Inspect relevant live settings directly on changes and at merge/release preflight, without adding credentials. The machine-readable source of truth is
 [`repository-settings-policy.json`](repository-settings-policy.json).
 
 ## Control semantics
@@ -202,10 +200,7 @@ failure-declaration protocol. The accepted live settings state is therefore now:
 
 Repository Actions policy resources are independent of workflow files and their
 REST read/update/delete surface requires repository Administration authority.
-The ordinary hardening audit intentionally does not carry that credential.
-Both expectations are therefore explicit `manual-readback` controls in
-`repository-settings-policy.json`, and the policy contract test fails if
-either expectation disappears from the source of truth.
+Both expectations remain explicit `manual-readback` controls in `repository-settings-policy.json`; they require actual authorized readback, not a schema fixture or inferred PASS.
 
 The 2026-10-03 final hardening sweep could not authoritatively read or delete
 policy `5160` through the connected low-privilege repository integration.
@@ -214,14 +209,6 @@ if still present) and confirms `5161` still matches its exact path/event
 contract, the checked-in policy is reconciled but that live administration
 surface remains an explicit manual-readback obligation.
 
-## #38 boundary
+## Current readback boundary
 
-#38 should consume the canonical JSON policy rather than re-encode settings.
-It may automatically compare controls marked `repository-api` or
-`ruleset-api` using the ordinary repository credential. It should report or
-track drift without mutating settings automatically.
-
-The first #38 implementation must not add an administration-scoped PAT solely
-to convert the manual controls above into automated checks. If GitHub later
-exposes a sufficiently low-privilege read path, the policy can change those
-controls from `manual-readback` to the corresponding machine readback mode.
+Read relevant controls directly against the canonical JSON when settings change and at merge/release preflight. Missing privileged fields remain unverified under #418. No recurring hardening audit, automatic issue reporter, or new administration token is required. Scheduled supply-chain scanning and required CI remain independent.

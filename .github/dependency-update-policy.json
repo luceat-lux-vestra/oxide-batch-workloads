@@ -188,8 +188,7 @@
         ".github/workflows/ci.yml",
         ".github/workflows/codeql.yml",
         ".github/workflows/fast-branch.yml",
-        ".github/workflows/hardening-drift-audit-policy.yml",
-        ".github/workflows/hardening-drift-audit.yml",
+        ".github/workflows/governance-checks.yml",
         ".github/workflows/jberet-clean.yml",
         ".github/workflows/jberet-crash.yml",
         ".github/workflows/label-automation.yml",
@@ -514,8 +513,7 @@
         ".github/workflows/ci.yml",
         ".github/workflows/codeql.yml",
         ".github/workflows/fast-branch.yml",
-        ".github/workflows/hardening-drift-audit-policy.yml",
-        ".github/workflows/hardening-drift-audit.yml",
+        ".github/workflows/governance-checks.yml",
         ".github/workflows/java-lts.yml",
         ".github/workflows/jberet-clean.yml",
         ".github/workflows/jberet-crash.yml",
@@ -550,7 +548,6 @@
       "source_paths": [
         ".github/workflows/ci.yml",
         ".github/workflows/fast-branch.yml",
-        ".github/workflows/hardening-drift-audit.yml",
         ".github/workflows/scheduled-supply-chain-audit.yml",
         ".github/workflows/sccache-main-producer.yml",
         ".github/workflows/sccache-final-main-producer.yml"

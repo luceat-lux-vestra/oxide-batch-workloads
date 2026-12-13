@@ -79,7 +79,7 @@ def test_producers() -> None:
             "postgres-postgres/Cargo.lock",
             "README.md",
             "docs/benchmark.md",
-            ".github/workflows/hardening-drift-audit.yml",
+            ".github/workflows/governance-checks.yml",
             ".github/scripts/validate-workflow-security.py",
         ):
             assert not selected(path, paths), (filename, path)
