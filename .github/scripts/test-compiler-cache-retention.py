@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from compiler_cache_retention import RetentionError, UnstableListing, plan, reconcile, scoped_entries
 
 REF = "refs/heads/main"
-PREFIX = "workloads-fast-sccache-v1-linux-arm64-"
+PREFIX = "workloads-final-csv-postgres-sccache-v1-linux-arm64-"
 
 
 def row(i, *, key=None, ref=REF, version="v1", stamp="2026-12-09T00:00:00Z"):

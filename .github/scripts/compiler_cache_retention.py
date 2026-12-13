@@ -106,7 +106,7 @@ def main():
         raise RetentionError("retention requires protected main")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise RetentionError("invalid repository or source identity")
-    if not re.fullmatch(r"workloads-(fast|final-csv-postgres)-sccache-v1-linux-arm64-", prefix):
+    if not re.fullmatch(r"workloads-final-csv-postgres-sccache-v1-linux-arm64-", prefix):
         raise RetentionError("unrecognized compiler cache family")
     if not re.fullmatch(re.escape(prefix) + r"[0-9a-f]{64}-[0-9a-f]{64}-" + sha, current):
         raise RetentionError("current cache key does not match protected source")

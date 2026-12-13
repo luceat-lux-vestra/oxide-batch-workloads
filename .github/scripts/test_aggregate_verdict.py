@@ -391,14 +391,13 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
         self.assertNotIn("DISCOVER_JSON: ${{ needs.discover.outputs.msrv-workloads }}", aggregate)
         self.assertIn("needs.msrv-shard.result == 'success'", aggregate)
 
-    def test_pr_discovery_is_local_and_fast_is_advisory(self) -> None:
+    def test_pr_discovery_is_local(self) -> None:
         source = (MODULE_PATH.parents[1] / "workflows" / "ci.yml").read_text(encoding="utf-8")
         discovery = source.split("  discover:\n", 1)[1].split("  ci-shard:\n", 1)[0]
         self.assertIn("python3 .github/scripts/test-workload-registry.py", discovery)
         self.assertIn("python3 .github/scripts/validate-workload-registry.py", discovery)
         self.assertNotIn("fast-evidence", discovery)
         self.assertNotIn("trusted_api_json()", discovery)
-        self.assertNotIn("actions/workflows/fast-branch.yml/runs", discovery)
         self.assertNotIn("actions/runs/$run_id/jobs", discovery)
         self.assertNotIn("for _ in $(seq 1 60)", discovery)
         # Exact-base classifier lookup + exact PR metadata/files are the only
@@ -414,10 +413,6 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             'gh api "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100&page=$page"',
             discovery,
         )
-        # Retain independent early feedback, but never use its push run for PR authority.
-        fast = (MODULE_PATH.parents[1] / "workflows" / "fast-branch.yml").read_text(encoding="utf-8")
-        self.assertIn("  push:", fast)
-        self.assertNotIn("  pull_request:", fast)
         self.assertIn("  dependency-review:\n", source)
         self.assertIn("name: dependency-review", source)
         self.assertIn("actions/dependency-review-action@", source)

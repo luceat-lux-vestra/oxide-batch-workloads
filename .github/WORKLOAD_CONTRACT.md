@@ -180,19 +180,19 @@ the coarse final gate.
 
 The former contexts `ci` and `msrv` are obsolete; per-entry shard names are
 implementation details, never standalone branch-protection requirements.
-Before the live Ruleset #21944159 is changed, it still requires the previous
-four contexts (`dependency-review`, `workloads-ci`, `workloads-msrv`, and
-`supply-chain`). Retain all four until the new final `Merge Gate` has
-passed on the exact PR HEAD and merged protected main. Only then replace the
-four required contexts with the observed `Merge Gate` check. Never remove
-protection ahead of verifying the new producer.
+The live ruleset #21944159 requires the single `Merge Gate` context from
+GitHub Actions. Internal component jobs remain part of the gate, not separate
+required contexts. Verify actual live ruleset enforcement on relevant changes.
 
 `dependency-review` continues to protect dependency changes in the PR diff;
 it is not replaced by full-current-graph `supply-chain` validation. The
-independent push-only Fast branch workflow remains an **advisory early feedback**
-producer; PR merge authority no longer polls or reuses its run. Registry
-tests and validation run locally within `discover` before CI/declared-MSRV
-fan-out and the single-runner supply-chain authority.
+standalone push-only Fast branch workflow and its dedicated compiler-cache
+producer are retired. Open a draft PR for early CI feedback or run local
+`cargo check --locked --all-targets` in the affected workload; the PR CI remains
+the merge authority. Registry tests and validation run within `discover`
+before CI/declared-MSRV fan-out and the single-runner supply-chain authority.
+The existing protected-main compiler cache for the csv-postgres full CI
+surface remains independent.
 
 ## Cargo lock consistency authority
 

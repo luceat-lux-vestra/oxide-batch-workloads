@@ -187,7 +187,6 @@
         ".github/workflows/benchmark-postgres-postgres-paired.yml",
         ".github/workflows/ci.yml",
         ".github/workflows/codeql.yml",
-        ".github/workflows/fast-branch.yml",
         ".github/workflows/governance-checks.yml",
         ".github/workflows/jberet-clean.yml",
         ".github/workflows/jberet-crash.yml",
@@ -203,7 +202,6 @@
         ".github/workflows/profile-postgres-postgres-timeline.yml",
         ".github/workflows/release-codeql-preflight.yml",
         ".github/workflows/sccache-final-main-producer.yml",
-        ".github/workflows/sccache-main-producer.yml",
         ".github/workflows/scheduled-supply-chain-audit.yml"
       ],
       "strategy": "UPDATE_PR",
@@ -512,7 +510,6 @@
         ".github/workflows/benchmark-postgres-postgres-paired.yml",
         ".github/workflows/ci.yml",
         ".github/workflows/codeql.yml",
-        ".github/workflows/fast-branch.yml",
         ".github/workflows/governance-checks.yml",
         ".github/workflows/java-lts.yml",
         ".github/workflows/jberet-clean.yml",
@@ -529,7 +526,6 @@
         ".github/workflows/profile-postgres-postgres-timeline.yml",
         ".github/workflows/release-codeql-preflight.yml",
         ".github/workflows/sccache-final-main-producer.yml",
-        ".github/workflows/sccache-main-producer.yml",
         ".github/workflows/scheduled-supply-chain-audit.yml"
       ],
       "strategy": "DEPENDABOT",
@@ -547,9 +543,7 @@
       "kind": "tool",
       "source_paths": [
         ".github/workflows/ci.yml",
-        ".github/workflows/fast-branch.yml",
         ".github/workflows/scheduled-supply-chain-audit.yml",
-        ".github/workflows/sccache-main-producer.yml",
         ".github/workflows/sccache-final-main-producer.yml"
       ],
       "strategy": "DEPENDABOT",
