@@ -187,9 +187,10 @@ required contexts. Verify actual live ruleset enforcement on relevant changes.
 `dependency-review` continues to protect dependency changes in the PR diff;
 it is not replaced by full-current-graph `supply-chain` validation. The
 standalone push-only Fast branch workflow and its dedicated compiler-cache
-producer are retired. Open a draft PR for early CI feedback or run local
-`cargo check --locked --all-targets` in the affected workload; the PR CI remains
-the merge authority. Registry tests and validation run within `discover`
+producer are retired. For early compilation feedback while drafting, run local
+`cargo check --locked --all-targets` in the affected workload. Mark the PR
+ready for review to run hosted workload validation, which remains the merge
+authority. Registry tests and validation run within `discover`
 before CI/declared-MSRV fan-out and the single-runner supply-chain authority.
 The existing protected-main compiler cache for the csv-postgres full CI
 surface remains independent.
