@@ -176,7 +176,6 @@ class LifecycleTests(unittest.TestCase):
 
     def test_managed_installation_failure_cannot_report_clean(self):
         for script, outcomes in (
-            ("run-hardening-drift-audit.py", "success,failure,success"),
             ("run-scheduled-supply-chain-audit.py", "failure"),
         ):
             with self.subTest(script=script), tempfile.TemporaryDirectory() as tmp:

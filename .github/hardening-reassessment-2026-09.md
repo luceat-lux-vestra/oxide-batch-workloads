@@ -13,7 +13,7 @@ The reassessment re-evaluated the completed repository hardening against
 current external GitHub/OpenSSF guidance and the repository's then-current
 code/language surfaces. Existing aggregate gates, dependency review,
 supply-chain/evidence contracts, label taxonomy, trusted-base metadata
-automation, and recurring drift architecture remain authoritative.
+automation remain authoritative where still applicable. The recurring repository drift architecture was retired under #441; this document records historical evidence.
 
 ## GAP — backlog mutation default
 
@@ -34,7 +34,7 @@ Required CI now executes:
 - all checked-in workflow files;
 - an adversarial negative workflow that both tools must reject for the expected reason.
 
-`validate-workflow-security.py` also fails closed if scanner wiring/checksum structure disappears, and the hardening-drift fixture suite proves those policy failures are detectable.
+`validate-workflow-security.py` also fails closed if scanner wiring/checksum structure disappears. The historical hardening-drift fixture suite has been retired; actual scanner and security validation remain.
 
 ## GAP — CodeQL language coverage drift
 
@@ -71,7 +71,7 @@ selection remains a manual-readback control.
 
 ## PASS — existing dependency and repository governance
 
-Dependency Review is already a required protected-main context and the public Dependency Graph is live. The existing scheduled hardening audit already distinguishes policy drift from infrastructure/readback failure and keeps admin-gated controls explicit as manual readback.
+Dependency Review is already a required protected-main context and the public Dependency Graph is live. The historical scheduled hardening audit distinguished policy drift from infrastructure/readback failure. Current admin-gated controls remain direct manual readback obligations.
 
 No second taxonomy, ruleset, or release authority is introduced.
 

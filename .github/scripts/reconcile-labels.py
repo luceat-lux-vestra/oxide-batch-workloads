@@ -208,7 +208,10 @@ def classify_item(item, policy, client=None):
 
 
 def apply_item(client, item, policy, dry_run=False):
-    desired = classify_item(item, policy, client)
+    try:
+        desired = classify_item(item, policy, client)
+    except ValueError as exc:
+        raise ValueError(f"#{item['number']}: {exc}") from exc
     current = labels_from_item(item)
     if len(desired) == len(current) and set(desired) == set(current):
         print(f"#{item['number']}: labels already reconciled")

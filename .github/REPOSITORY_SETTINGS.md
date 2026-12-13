@@ -1,8 +1,6 @@
 # Repository settings hardening
 
-This document records the expected live repository controls for issue #37 and
-defines which controls can be audited automatically by #38 without adding a
-high-privilege credential. The machine-readable source of truth is
+This document records expected live repository controls for issue #37. The recurring #38 hardening drift audit is retired under #441. Inspect relevant live settings directly on changes and at merge/release preflight, without adding credentials. The machine-readable source of truth is
 [`repository-settings-policy.json`](repository-settings-policy.json).
 
 ## Control semantics
@@ -65,14 +63,23 @@ automation is proven rather than assumed.
 
 ## Code scanning readback
 
+The current expected administrator setting is `not-configured` for GitHub
+CodeQL default setup. The sole production authority is the advanced
+`.github/workflows/codeql.yml` protected-main weekly/manual scan for Actions,
+Python, Rust and Java/Kotlin, with original SARIF and independent release
+preflight (#188 / #189). Verify the live default-setup state and actual
+advanced scan coverage separately; absent administrative evidence remains
+unverified (#181). Do not disable the replacement scanner.
+
+### Historical default-setup evidence (superseded)
+
 GitHub generated a `dynamic/github-code-scanning/codeql` workflow run for PR
 #56. Its live jobs initialized and performed CodeQL analysis for both `python`
 and `actions`. This is direct runtime evidence that GitHub CodeQL default setup
-is enabled for this repository even though there is intentionally no checked-in
-CodeQL workflow file.
+was enabled at that time, before the advanced-setup workflow was introduced.
 
-The machine policy classifies CodeQL and its selected language set as
-`manual-readback` for future drift auditing because the connected
+The policy classified CodeQL and its selected language set as
+`manual-readback` because the connected
 low-privilege surface does not expose the administrative default-setup setting
 itself. A recent dynamic run is
 useful acceptance evidence, but absence of a recent run is not a reliable
@@ -82,7 +89,7 @@ proof that the setting was disabled. #37 confirmed the admin
 accepted coverage claim because the repository contains maintained Rust
 workloads and Java benchmark controls.
 
-Hardening Reassessment #104 now declares desired single-authority
+Hardening Reassessment #104 then declared desired single-authority
 default-setup coverage as `actions`, `python`, `java-kotlin`, and `rust`.
 
 Java/Kotlin is no longer a speculative coverage target. On exact PR #121 head
@@ -102,7 +109,7 @@ successfully emitted `Analyze (actions)`, `Analyze (python)`,
 artifact upload, and final results upload all succeeded. No competing
 advanced-setup workflow was introduced.
 
-Current `main@b90690210c97a29310f9f071d6663fa7f9b14200` continues to emit the
+Historical `main@b90690210c97a29310f9f071d6663fa7f9b14200` emitted the
 same four successful managed analyses in CodeQL run `36952216929`.
 The configured language list remains an admin/manual-readback control; managed
 producer success is runtime evidence, not a reason to weaken that readback
@@ -153,7 +160,7 @@ Dependency Graph being active is a live repository setting, not a consequence of
 | Secret scanning | Enabled | `security_and_analysis.secret_scanning.status` | admin-gated |
 | Secret scanning push protection | Enabled | `security_and_analysis.secret_scanning_push_protection.status` | admin-gated |
 | Private Vulnerability Reporting | Enabled | `gh api repos/.../private-vulnerability-reporting` | **publicly readable** |
-| CodeQL default setup | `configured`, languages `actions`+`python`, weekly schedule | `gh api repos/.../code-scanning/default-setup` | admin-gated |
+| CodeQL default setup | Historical: `configured`, languages `actions`+`python`, weekly schedule; superseded by current `not-configured` expectation above | `gh api repos/.../code-scanning/default-setup` | admin-gated |
 
 `security.dependency_graph` and `security.private_vulnerability_reporting`
 are therefore classified `readback: repository-api` in the machine policy,
@@ -202,10 +209,7 @@ failure-declaration protocol. The accepted live settings state is therefore now:
 
 Repository Actions policy resources are independent of workflow files and their
 REST read/update/delete surface requires repository Administration authority.
-The ordinary hardening audit intentionally does not carry that credential.
-Both expectations are therefore explicit `manual-readback` controls in
-`repository-settings-policy.json`, and the policy contract test fails if
-either expectation disappears from the source of truth.
+Both expectations remain explicit `manual-readback` controls in `repository-settings-policy.json`; they require actual authorized readback, not a schema fixture or inferred PASS.
 
 The 2026-10-03 final hardening sweep could not authoritatively read or delete
 policy `5160` through the connected low-privilege repository integration.
@@ -214,14 +218,6 @@ if still present) and confirms `5161` still matches its exact path/event
 contract, the checked-in policy is reconciled but that live administration
 surface remains an explicit manual-readback obligation.
 
-## #38 boundary
+## Current readback boundary
 
-#38 should consume the canonical JSON policy rather than re-encode settings.
-It may automatically compare controls marked `repository-api` or
-`ruleset-api` using the ordinary repository credential. It should report or
-track drift without mutating settings automatically.
-
-The first #38 implementation must not add an administration-scoped PAT solely
-to convert the manual controls above into automated checks. If GitHub later
-exposes a sufficiently low-privilege read path, the policy can change those
-controls from `manual-readback` to the corresponding machine readback mode.
+Read relevant controls directly against the canonical JSON when settings change and at merge/release preflight. Missing privileged fields remain unverified under #418. No recurring hardening audit, automatic issue reporter, or new administration token is required. Scheduled supply-chain scanning and required CI remain independent.

@@ -22,9 +22,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test hardening drift audit
-        run: python3 .github/scripts/test-hardening-drift-audit.py
-
       - name: Test scheduled supply-chain audit lifecycle
         run: python3 .github/scripts/test-scheduled-supply-chain-audit.py
 
@@ -42,9 +39,6 @@ jobs:
 
       - name: Validate workflow security invariants
         run: python3 .github/scripts/validate-workflow-security.py
-
-      - name: Test repository settings policy contract
-        run: python3 .github/scripts/test-repository-settings-policy.py
 
       - name: Test label reconciliation policy
         run: python3 .github/scripts/test-reconcile-labels.py

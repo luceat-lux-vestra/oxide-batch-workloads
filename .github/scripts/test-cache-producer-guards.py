@@ -7,7 +7,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-PRODUCERS = ("sccache-main-producer.yml", "sccache-final-main-producer.yml")
+PRODUCERS = ("sccache-final-main-producer.yml",)
 COMMON_EXPECTED_PATHS = {
     "csv-postgres/Cargo.toml",
     "csv-postgres/Cargo.lock",
@@ -20,8 +20,6 @@ COMMON_EXPECTED_PATHS = {
     ".github/scripts/compiler_cache_retention.py",
 }
 EXPECTED_PATHS = {
-    "sccache-main-producer.yml": COMMON_EXPECTED_PATHS
-    | {".github/workflows/sccache-main-producer.yml"},
     "sccache-final-main-producer.yml": COMMON_EXPECTED_PATHS
     | {
         ".github/workflows/sccache-final-main-producer.yml",
@@ -65,21 +63,15 @@ def test_producers() -> None:
 
         assert selected(".github/scripts/compiler_cache_retention.py", paths), filename
         assert not selected(".github/scripts/test-compiler-cache-retention.py", paths), filename
-        if filename == "sccache-main-producer.yml":
-            assert selected(".github/workflows/sccache-main-producer.yml", paths), filename
-            assert not selected(".github/workflows/sccache-final-main-producer.yml", paths), filename
-            assert not selected("csv-postgres/ci/validate", paths), filename
-        else:
-            assert selected(".github/workflows/sccache-final-main-producer.yml", paths), filename
-            assert not selected(".github/workflows/sccache-main-producer.yml", paths), filename
-            assert selected("csv-postgres/ci/validate", paths), filename
+        assert selected(".github/workflows/sccache-final-main-producer.yml", paths), filename
+        assert selected("csv-postgres/ci/validate", paths), filename
         for path in (
             "csv-postgres/src/main.rs",
             "csv-postgres/tests/restart.rs",
             "postgres-postgres/Cargo.lock",
             "README.md",
             "docs/benchmark.md",
-            ".github/workflows/hardening-drift-audit.yml",
+            ".github/workflows/governance-checks.yml",
             ".github/scripts/validate-workflow-security.py",
         ):
             assert not selected(path, paths), (filename, path)
@@ -105,7 +97,6 @@ def test_producers() -> None:
 
 def test_consumers() -> None:
     for filename, prefix, step in (
-        ("fast-branch.yml", "workloads-fast-sccache-v1-linux-arm64-", "restore-sccache"),
         ("ci.yml", "workloads-final-csv-postgres-sccache-v1-linux-arm64-", "restore-final-sccache"),
     ):
         source = (WORKFLOWS / filename).read_text(encoding="utf-8")

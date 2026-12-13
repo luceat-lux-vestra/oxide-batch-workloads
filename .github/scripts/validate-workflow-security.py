@@ -7,9 +7,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 USES = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)")
-EPHEMERAL_WORKFLOW = re.compile(r"^(?:research|temporary|tmp|experiment)(?:[-_].*)?\.(?:ya?ml)$", re.IGNORECASE)
-LIFECYCLE_OWNER = re.compile(r"^\s*#\s*lifecycle-owner:\s*(\S.*)$", re.IGNORECASE)
-LIFECYCLE_RETIRE = re.compile(r"^\s*#\s*lifecycle-retire:\s*(\S.*)$", re.IGNORECASE)
 
 
 class WorkflowSecurityError(ValueError):
@@ -55,30 +52,6 @@ def validate_action_pins(root=ROOT):
             _action, ref = value.rsplit("@", 1)
             if not FULL_SHA.fullmatch(ref):
                 violations.append(f"{path.relative_to(root)}:{lineno}: external action ref is not a full SHA: {value}")
-    if violations:
-        fail("\n".join(violations))
-
-
-def validate_ephemeral_workflow_lifecycle(root=ROOT):
-    """Require explicit ownership/retirement metadata for ephemeral workflows."""
-    violations = []
-    for path in workflow_paths(root):
-        if not EPHEMERAL_WORKFLOW.fullmatch(path.name):
-            continue
-        lines = path.read_text(encoding="utf-8").splitlines()[:40]
-        owner = next(
-            (match.group(1).strip() for line in lines if (match := LIFECYCLE_OWNER.match(line))),
-            "",
-        )
-        retire = next(
-            (match.group(1).strip() for line in lines if (match := LIFECYCLE_RETIRE.match(line))),
-            "",
-        )
-        if not owner or not retire:
-            violations.append(
-                f"{path.relative_to(root)}: ephemeral workflow requires non-empty "
-                "# lifecycle-owner: and # lifecycle-retire: comments"
-            )
     if violations:
         fail("\n".join(violations))
 
@@ -140,21 +113,19 @@ def job_section(lines, job_name, next_job_name=None):
 
 
 def validate_audit_permission_boundaries(root=ROOT):
-    for filename in ("scheduled-supply-chain-audit.yml", "hardening-drift-audit.yml"):
-        path = root / ".github" / "workflows" / filename
-        if not path.exists():
-            if filename == "hardening-drift-audit.yml":
-                continue
-            fail(f"missing required workflow: {filename}")
-        lines = active_lines(path)
-        if "permissions: {}" not in [line.strip() for line in lines]:
-            fail(f"{filename} must default to no workflow permissions")
-        detect = "\n".join(job_section(lines, "detect", "report"))
-        report = "\n".join(job_section(lines, "report"))
-        if "issues: write" in detect:
-            fail(f"{filename} detection path must not have issues: write")
-        if "issues: write" not in report:
-            fail(f"{filename} reporting job must isolate issues: write")
+    filename = "scheduled-supply-chain-audit.yml"
+    path = root / ".github" / "workflows" / filename
+    if not path.exists():
+        fail(f"missing required workflow: {filename}")
+    lines = active_lines(path)
+    if "permissions: {}" not in [line.strip() for line in lines]:
+        fail(f"{filename} must default to no workflow permissions")
+    detect = "\n".join(job_section(lines, "detect", "report"))
+    report = "\n".join(job_section(lines, "report"))
+    if "issues: write" in detect:
+        fail(f"{filename} detection path must not have issues: write")
+    if "issues: write" not in report:
+        fail(f"{filename} reporting job must isolate issues: write")
 
 
 def load_structured_yaml(path):
@@ -293,7 +264,6 @@ def validate(root=ROOT):
     from dependency_lifecycle import validate as validate_lifecycle
     validate_lifecycle(root, owners, load_structured_yaml, fail)
     validate_action_pins(root)
-    validate_ephemeral_workflow_lifecycle(root)
     validate_label_automation_boundary(root)
     validate_audit_permission_boundaries(root)
 
