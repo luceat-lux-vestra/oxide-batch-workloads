@@ -22,6 +22,14 @@ zizmor --version
 actionlint_args=(
   -ignore 'reusable workflow call "\$/\.github/workflows/.+" at "uses" is not following the format'
 )
+# Use the same optional repository configuration in both contexts, even when
+# the temporary fixture is outside the checkout. Native defaults apply if absent.
+for config in "$ROOT/.github/actionlint.yaml" "$ROOT/.github/actionlint.yml"; do
+  if [ -f "$config" ]; then
+    actionlint_args+=(-config-file "$config")
+    break
+  fi
+done
 "$TOOLS_DIR/actionlint" "${actionlint_args[@]}" "$ROOT"/.github/workflows/*.yml
 zizmor --no-online-audits --format plain "$ROOT"/.github/workflows/
 
