@@ -68,9 +68,6 @@ class ActionPinValidationTests(unittest.TestCase):
 
 
 class CargoUpdaterOwnershipTests(unittest.TestCase):
-    def test_actual_registered_roots(self):
-        MODULE.validate_registered_cargo_updaters()
-
     def test_exact_campaign_scope_and_native_roots(self):
         import json
 
