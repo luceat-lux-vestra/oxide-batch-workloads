@@ -260,7 +260,10 @@ async fn blocked_resume_states_stop_before_executor_or_database_work() {
     for case in ["failure", "incomplete", "inconsistent"] {
         let root = temp_root(case);
         let campaign_id = format!("sliceh{case}{}", support::nonce());
-        let binary = workload_binary();
+        // This path must stop before any workload execution.
+        fs::create_dir(&root).expect("create isolated evidence root");
+        let binary = root.join("synthetic-workload.bin");
+        fs::write(&binary, b"abc").expect("write synthetic workload identity");
         let store =
             EvidenceStore::open(&root, &campaign_id, &binary).expect("initialize blocked campaign");
 

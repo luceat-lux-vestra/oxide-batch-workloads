@@ -182,8 +182,6 @@ async fn durable_origin_and_frontier_survive_controller_restart() {
 
 #[tokio::test]
 async fn satisfied_guard_block_and_resume_block_paths_are_fail_closed() {
-    let binary = workload_binary();
-
     let satisfied_root = temp_root("already-satisfied");
     let satisfied_helper = temp_root("already-satisfied-helper");
     let satisfied_calls = satisfied_helper.join("calls.log");
@@ -192,6 +190,9 @@ async fn satisfied_guard_block_and_resume_block_paths_are_fail_closed() {
         "must-not-run",
         &format!("printf 'called\\n' >> {}; exit 0", quoted(&satisfied_calls)),
     );
+    // All three scenarios must stop before executing the workload.
+    let binary = satisfied_helper.join("synthetic-workload.bin");
+    fs::write(&binary, b"abc").expect("write synthetic workload identity");
     let satisfied_campaign = format!("controlsatisfied{}", support::nonce());
     let satisfied_store = EvidenceStore::open(&satisfied_root, &satisfied_campaign, &binary)
         .expect("initialize already-satisfied campaign");

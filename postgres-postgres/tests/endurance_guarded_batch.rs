@@ -350,7 +350,10 @@ async fn first_step_guard_failures_are_fail_closed_and_do_not_mutate_evidence() 
         let root = temp_root(&format!("{case}-evidence"));
         let helper = temp_root(&format!("{case}-helper"));
         let campaign_id = format!("sliceifailclosed{case}{}", support::nonce());
-        let binary = workload_binary();
+        // This path must stop before any workload execution.
+        fs::create_dir(&root).expect("create isolated evidence root");
+        let binary = root.join("synthetic-workload.bin");
+        fs::write(&binary, b"abc").expect("write synthetic workload identity");
         initialize_campaign(&root, &campaign_id, &binary);
         let before = snapshot_tree(&root);
 
@@ -436,7 +439,9 @@ async fn resume_block_prevents_guard_invocation() {
         &format!("printf 'called\\n' >> {}; exit 0", quoted(&calls)),
     );
     let campaign_id = format!("sliceiresumeblock{}", support::nonce());
-    let binary = workload_binary();
+    // A blocked resume must not launch the workload or guard.
+    let binary = helper.join("synthetic-workload.bin");
+    fs::write(&binary, b"abc").expect("write synthetic workload identity");
     let store = EvidenceStore::open(&root, &campaign_id, &binary)
         .expect("initialize resume-block campaign");
     store
