@@ -48,4 +48,4 @@
 - [ ] Exact final PR HEAD was reviewed; any HEAD movement invalidates prior final evidence.
 - [ ] Required CI is green for that exact final HEAD.
 
-<!-- If a scoped settings verification trigger applies, link the affected control evidence or blocker in the owning issue; see .github/REPOSITORY_SETTINGS.md#current-readback-boundary. Ordinary PRs need no unrelated administrator inventory. -->
+**Triggered settings verification only:** If a trigger in [the settings policy](https://github.com/luceat-lux-vestra/oxide-batch-workloads/blob/main/.github/REPOSITORY_SETTINGS.md#current-readback-boundary) applies, link affected control evidence or the blocker in the owning issue. Ordinary PRs need no unrelated administrator inventory or per-PR settings checklist.

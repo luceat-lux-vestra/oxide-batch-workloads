@@ -225,8 +225,9 @@ and readable live branch/ruleset enforcement. Do not require an administrator
 inventory or human shell readback solely because a PR, commit or workflow file
 changed. Never bypass active rules.
 
-Verify affected administrator-only controls against the canonical JSON at
-initial adoption, on actual setting or material trust-boundary changes
+Verify all affected controls against the canonical JSON using their specified
+readback method, at initial adoption, on actual setting or material
+trust-boundary changes
 (including required contexts, bypass rights, privileged events/tokens,
 untrusted-code access or cache/artifact publication authority), concrete
 relevant drift or incident/recovery evidence, and explicit release or external
