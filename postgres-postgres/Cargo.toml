@@ -55,3 +55,7 @@ tikv-jemallocator = { version = "=0.7.0", optional = true }
 
 [profile.dev]
 opt-level = 0
+
+# Preserve full identity checks while optimizing the SHA-256 implementation in dev/test.
+[profile.dev.package.sha2]
+opt-level = 3
