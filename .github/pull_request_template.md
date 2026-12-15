@@ -47,4 +47,5 @@
 - [ ] Relevant locked Cargo checks and real integration tests were run or explicitly recorded as not applicable.
 - [ ] Exact final PR HEAD was reviewed; any HEAD movement invalidates prior final evidence.
 - [ ] Required CI is green for that exact final HEAD.
-- [ ] Relevant live repository settings were compared at merge preflight against [the repository settings policy](https://github.com/luceat-lux-vestra/oxide-batch-workloads/blob/main/.github/REPOSITORY_SETTINGS.md#current-readback-boundary). For changes to `.github/repository-settings-policy.json`, compare relevant live controls with the policy at the exact PR HEAD and the current main policy where needed to distinguish existing drift from intended changes; record verified controls, mismatches and unavailable privileged readback (unverified under #418), without implying a clean result.
+
+**Triggered settings verification only:** If a trigger in [the settings policy](https://github.com/luceat-lux-vestra/oxide-batch-workloads/blob/main/.github/REPOSITORY_SETTINGS.md#current-readback-boundary) applies, link affected control evidence or the blocker in the owning issue. Ordinary PRs need no unrelated administrator inventory or per-PR settings checklist.

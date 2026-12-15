@@ -1,6 +1,6 @@
 # Repository settings hardening
 
-This document records expected live repository controls for issue #37. The recurring #38 hardening drift audit is retired under #441. Inspect relevant live settings directly on changes and at merge/release preflight, without adding credentials. The machine-readable source of truth is
+This document records expected live repository controls for issue #37. The recurring #38 hardening drift audit is retired under #441. Apply the [scoped readback boundary](#current-readback-boundary) below, without adding credentials. The machine-readable source of truth is
 [`repository-settings-policy.json`](repository-settings-policy.json).
 
 ## Control semantics
@@ -20,9 +20,9 @@ be conflated:
   `manual-readback` for controls that cannot be safely or deterministically
   audited with the credentials/API surface available to ordinary repository
   automation. `manual-readback` is a `readback` value only — it is never a
-  valid `classification`. Controls marked `manual-readback` must not cause
-  #38 to introduce a high-privilege PAT solely to convert them into
-  automated checks.
+  valid `classification`. It specifies the evidence method, not a recurring
+  merge obligation. Apply the scoped readback boundary below; do not add a
+  high-privilege PAT to automate these controls.
 
 ## Live API readback established for #37
 
@@ -220,4 +220,33 @@ surface remains an explicit manual-readback obligation.
 
 ## Current readback boundary
 
-Read relevant controls directly against the canonical JSON when settings change and at merge/release preflight. Missing privileged fields remain unverified under #418. No recurring hardening audit, automatic issue reporter, or new administration token is required. Scheduled supply-chain scanning and required CI remain independent.
+Ordinary PRs use native mergeability, applicable required checks and review,
+and readable live branch/ruleset enforcement. Do not require an administrator
+inventory or human shell readback solely because a PR, commit or workflow file
+changed. Never bypass active rules.
+
+Verify all affected controls against the canonical JSON using their specified
+readback method, at initial adoption, on actual setting or material
+trust-boundary changes
+(including required contexts, bypass rights, privileged events/tokens,
+untrusted-code access or cache/artifact publication authority), concrete
+relevant drift or incident/recovery evidence, and explicit release or external
+obligations. A source-only change within an existing trusted workflow with
+unchanged boundaries is not itself a trigger. For changes to expected settings,
+compare affected live values with both candidate and current main policy where
+needed to distinguish existing drift from intended changes. Use authorized
+targeted read-only access, not the entire inventory.
+
+Missing or inaccessible fields remain UNVERIFIED, never PASS. Unrelated
+unreadable fields do not block ordinary merges; known material relevant drift
+or missing evidence for a triggered required control blocks the affected
+operation. Explicit actual release/publication settings preflight remains
+required under [the release contract](RELEASE_CODEQL_PREFLIGHT.md).
+Initial-adoption evidence in #418, including Actions event-policy and CodeQL
+administration residuals, remains separately owned and is not waived.
+
+No recurring or blanket manual audit, automatic issue reporter, replacement
+checker, new required context or dedicated administration credential.
+Scheduled supply-chain scanning, actual CodeQL, workload and required CI
+remain independent. Out-of-band settings drift may not be detected
+immediately. This adopts [EG #59](https://github.com/luceat-lux-vestra/engineering-governance/issues/59).
