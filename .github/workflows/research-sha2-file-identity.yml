@@ -1,0 +1,143 @@
+name: Research SHA-256 file identity cost
+
+on:
+  push:
+    branches: [exp/452-sha2-file-identity-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Check out exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 89e526b222ff15b504e14ddfc106142e3e0ec933
+          persist-credentials: false
+      - name: Install current stable Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - name: Isolate exact file identity function and compare package optimization
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 89e526b222ff15b504e14ddfc106142e3e0ec933
+          test -z "$(git status --porcelain)"
+          rustc -Vv
+          cargo -V
+          uname -m
+          test "$(uname -m)" = aarch64
+          probe="$RUNNER_TEMP/sha2-file-identity-probe"
+          mkdir -p "$probe/src"
+          python3 - "$probe" <<'PY'
+          import hashlib, pathlib, shutil, sys, tomllib
+          p = pathlib.Path(sys.argv[1])
+          root = pathlib.Path("postgres-postgres")
+          lock = tomllib.loads((root / "Cargo.lock").read_text())
+          def version(name):
+              matches = [x["version"] for x in lock["package"] if x["name"] == name]
+              assert len(matches) == 1, (name, matches)
+              return matches[0]
+          assert version("sha2") == "0.11.3"
+          manifest = f"""[package]
+          name = "sha2-file-identity-probe"
+          version = "0.0.0"
+          edition = "2021"
+          publish = false
+
+          [dependencies]
+          sha2 = "={version('sha2')}"
+          anyhow = "={version('anyhow')}"
+
+          [profile.dev]
+          opt-level = 0
+          """
+          (p / "Cargo.toml").write_text(manifest)
+          shutil.copyfile(root / "Cargo.lock", p / "Cargo.lock")
+          source = (root / "src/endurance/evidence.rs").read_text()
+          start = source.index("fn binary_identity(path: &Path) -> Result<BinaryIdentity> {")
+          end = source.index("\npub(crate) fn append_jsonl", start)
+          function = source[start:end]
+          assert "64 * 1024" in function and "hasher.update(&buffer[..read])" in function
+          print("RESEARCH_FUNCTION_SHA256=" + hashlib.sha256(function.encode()).hexdigest())
+          header = """
+          use anyhow::{Context, Result};
+          use sha2::{Digest, Sha256};
+          use std::{fs::{self, File}, io::{BufReader, Read}, path::Path, time::Instant};
+          struct BinaryIdentity { path: String, size_bytes: u64, sha256: String }
+          """
+          driver = """
+          fn main() -> Result<()> {
+              let args: Vec<_> = std::env::args().collect();
+              let path = Path::new(&args[1]);
+              let expected = &args[2];
+              println!("RESEARCH_CPU_SHA2={}", std::arch::is_aarch64_feature_detected!("sha2"));
+              for iteration in 0..2 {
+                  let start = Instant::now();
+                  let id = binary_identity(path)?;
+                  let elapsed = start.elapsed().as_nanos();
+                  assert_eq!(&id.sha256, expected);
+                  assert_eq!(id.size_bytes, 64 * 1024 * 1024);
+                  assert_eq!(id.path, fs::canonicalize(path)?.display().to_string());
+                  println!("RESEARCH_HASH iteration={} bytes={} ns={} sha256={}", iteration, id.size_bytes, elapsed, id.sha256);
+              }
+              Ok(())
+          }
+          """
+          (p / "src/main.rs").write_text(header + function + driver)
+          with (p / "fixture.bin").open("wb") as f:
+              for i in range(1024):
+                  f.write(bytes([i % 251]) * 65536)
+          with (p / "fixture.bin").open("rb") as f:
+              digest = hashlib.file_digest(f, "sha256").hexdigest()
+          (p / "expected.txt").write_text(digest)
+          PY
+          # Cargo prunes the copied lock for the scratch crate. Verify every
+          # retained registry package against the original lock before build.
+          cargo fetch --manifest-path "$probe/Cargo.toml"
+          python3 - "$probe" <<'PY'
+          import pathlib, sys, tomllib
+          p = pathlib.Path(sys.argv[1])
+          def registry(path):
+              packages = tomllib.loads(path.read_text())["package"]
+              return {(x["name"], x["version"], x["source"], x["checksum"]) for x in packages if x.get("source", "").startswith("registry+")}
+          original = registry(pathlib.Path("postgres-postgres/Cargo.lock"))
+          selected = registry(p / "Cargo.lock")
+          assert selected and selected <= original, sorted(selected - original)
+          assert any(x[:2] == ("sha2", "0.11.3") for x in selected)
+          print("RESEARCH_LOCK_SUBSET=PASS packages=" + str(len(selected)))
+          PY
+          for arm in baseline optimized; do
+            args=()
+            if [ "$arm" = optimized ]; then
+              args+=(--config 'profile.dev.package.sha2.opt-level=3')
+            fi
+            start=$(python3 -c 'import time; print(time.monotonic_ns())')
+            cargo build --locked --offline --manifest-path "$probe/Cargo.toml" \
+              --target-dir "$probe/target-$arm" -vv "${args[@]}" \
+              >"$probe/build-$arm.log" 2>&1 || { cat "$probe/build-$arm.log"; exit 1; }
+            end=$(python3 -c 'import time; print(time.monotonic_ns())')
+            echo "RESEARCH_BUILD arm=$arm elapsed_ms=$(((end-start)/1000000))"
+            python3 - "$probe/build-$arm.log" "$arm" <<'PY'
+          import pathlib, re, sys
+          lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          rustc = [s for s in lines if "Running" in s and "--crate-name sha2 " in s]
+          assert len(rustc) == 1, rustc
+          level = re.search(r"-C opt-level=(\d)", rustc[0])
+          actual = level.group(1) if level else "0"
+          assert actual == ("3" if sys.argv[2] == "optimized" else "0"), actual
+          print("RESEARCH_SHA2_OPT_LEVEL", sys.argv[2], actual)
+          PY
+          done
+          expected=$(cat "$probe/expected.txt")
+          # Pre-read once; measure warm-file hashing, not cold disk I/O.
+          cat "$probe/fixture.bin" >/dev/null
+          for arm in baseline optimized optimized baseline; do
+            echo "RESEARCH_ARM=$arm"
+            "$probe/target-$arm/debug/sha2-file-identity-probe" "$probe/fixture.bin" "$expected"
+          done
+          git diff --exit-code HEAD --
+          test -z "$(git status --porcelain)"
+          echo "RESEARCH_SHA2_PROBE=PASS (synthetic warm file, no workload or gate claim)"
