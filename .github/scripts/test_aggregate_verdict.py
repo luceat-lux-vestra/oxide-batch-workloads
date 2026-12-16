@@ -421,8 +421,8 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
     def test_final_gate_declares_all_semantic_authorities(self) -> None:
         source = (MODULE_PATH.parents[1] / "workflows" / "ci.yml").read_text(encoding="utf-8")
         gate = source.split("  merge-gate:\n", 1)[1]
-        self.assertIn("    if: always()", gate)
-        self.assertIn("    name: Merge Gate", gate)
+        self.assertIn("    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e')", gate)
+        self.assertIn("    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'run-full-e2e' && 'Unrelated label' || 'Merge Gate' }}", gate)
         for name in (
             "discover", "ci-shard", "msrv-shard", "workloads-ci", "workloads-msrv", "supply-chain", "dependency-review",
             "jberet-clean-qualification", "jberet-crash-qualification",
@@ -473,7 +473,7 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             values["codeql-runtime"] = {
                 "result": "success" if event == "pull_request" and codeql_required == "true" else "skipped"
             }
-            if event == "workflow_dispatch":
+            if event in {"workflow_dispatch", "push"}:
                 values["dependency-review"] = {"result": "skipped"}
             for name, result in (changes or {}).items():
                 values[name] = {"result": result}
@@ -492,6 +492,7 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             ("valid PR", {}),
             ("valid scoped PR", {"scopes": {"jberet_clean": "true", "governance": "true"}}),
             ("valid CodeQL runtime PR", {"codeql_required": "true"}),
+            ("valid main", {"event": "push"}),
             ("valid manual", {"event": "workflow_dispatch"}),
         ):
             with self.subTest(label=label):
@@ -535,7 +536,7 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             ("manual claimed diff review", {"event": "workflow_dispatch",
                                              "changes": {"dependency-review": "success"}}),
             ("draft", {"draft": "true"}),
-            ("unrecognized event", {"event": "push"}),
+            ("unrecognized event", {"event": "schedule"}),
         ):
             with self.subTest(label=label):
                 actual = run(**kwargs)

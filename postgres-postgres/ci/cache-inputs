@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Git already identifies every tracked source and POM in the reactor.
+set -euo pipefail
+[[ "${WORKLOAD_CI_TIER:?}" == full ]] || exit 0
+tree="$(git rev-parse HEAD:./benchmark/java)"
+script="$(git rev-parse HEAD:./ci/validate)"
+jdk="$(javac -version | awk '{print $2}')"
+mvn_version="$(mvn -B -v | awk '/^Apache Maven / {print $3}')"
+test -n "$jdk" && test -n "$mvn_version" || exit 1
+{
+  echo "key=java-oracle-v1-$RUNNER_OS-$RUNNER_ARCH-zulu-$jdk-$mvn_version-$tree-$script"
+  echo 'paths<<EOF_PATHS'
+  for module in raw-jdbc spring-batch; do
+    echo "$PWD/benchmark/java/$module/target/*.jar"
+    echo "$PWD/benchmark/java/$module/target/dependency"
+  done
+  echo EOF_PATHS
+} >> "$GITHUB_OUTPUT"

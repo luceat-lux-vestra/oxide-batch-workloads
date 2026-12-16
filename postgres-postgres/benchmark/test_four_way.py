@@ -143,7 +143,7 @@ class FourWayHarnessTests(unittest.TestCase):
         self.assertNotIn("pull_request:", text)
         self.assertNotIn("push:", text)
         self.assertIn("pull_request:", ci_text)
-        self.assertIn("types: [opened, synchronize, reopened, ready_for_review]", ci_text)
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, labeled]", ci_text)
         self.assertIn("if: ${{ needs.discover.outputs.pr4_semantic == 'true' }}", ci_text)
         self.assertIn("uses: $/.github/workflows/pr4-four-way-semantic.yml", ci_text)
         self.assertIn("./ci/validate-raw-jdbc-crash-recovery", text)

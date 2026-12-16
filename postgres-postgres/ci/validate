@@ -68,11 +68,17 @@ run_raw_jdbc_static_guards() {
   echo "raw-jdbc guard: Maven manifest and source boundary policy"
   python3 benchmark/java/ci/test-validate-poms.py
   python3 benchmark/java/ci/validate-poms.py
+  select_benchmark_java
+  if [[ "${WORKLOAD_CACHE_HIT:-false}" != true ]]; then
+    build_java_oracle
+  fi
+  require_java_outputs
+}
+
+build_java_oracle() {
   local pgjdbc_version spring_batch_version
   pgjdbc_version="$(python3 benchmark/java/ci/benchmark_versions.py raw-jdbc org.postgresql postgresql)"
   spring_batch_version="$(python3 benchmark/java/ci/benchmark_versions.py spring-batch org.springframework.batch spring-batch-core)"
-
-  select_benchmark_java
 
   echo "raw-jdbc build: current Java LTS reactor with exact release dependencies/plugins"
   mvn -B -ntp -f benchmark/java/pom.xml verify
@@ -125,7 +131,9 @@ run_raw_jdbc_static_guards() {
     exit 1
   fi
   rm -f "$dependency_tree"
+}
 
+require_java_outputs() {
   RAW_JDBC_CLASSPATH="benchmark/java/raw-jdbc/target/raw-jdbc-0.1.0.jar:benchmark/java/raw-jdbc/target/dependency/*"
   export RAW_JDBC_CLASSPATH
   if [[ ! -f benchmark/java/raw-jdbc/target/raw-jdbc-0.1.0.jar ]]; then
@@ -626,8 +634,6 @@ source ci/allocator-validation.sh
 run_ci_stage() {
   cargo fmt --check --all
   cargo clippy --locked --workspace --all-targets -- -D warnings
-  cargo build --locked --workspace --all-targets
-
   echo "production panic guard contract tests"
   python3 ci/test-production-panic-guard.py
 
@@ -637,6 +643,24 @@ run_ci_stage() {
     --package postgres-postgres
 
   run_raw_sqlx_static_guards
+  case "${WORKLOAD_CI_TIER:-full}" in
+    fast)
+      python3 benchmark/java/ci/test-validate-poms.py
+      python3 benchmark/java/ci/validate-poms.py
+      # Only disposable functional tests use volatile storage. No crash or
+      # restart suite can run with these settings.
+      export COMPOSE_FILE=docker-compose.yml:ci/fast-postgres.yml
+      trap stop_postgres EXIT
+      start_postgres
+      cargo nextest run --locked -p postgres-postgres --test-threads 1 \
+        --lib --test paging_boundary --test reader_parity \
+        --test endurance_resume_frontier --test endurance_summary
+      return
+      ;;
+    full) ;;
+    *) echo "invalid WORKLOAD_CI_TIER" >&2; exit 1 ;;
+  esac
+  cargo build --locked --workspace --all-targets
   run_raw_jdbc_static_guards
 
   echo "allocator registry contract tests"
@@ -717,8 +741,8 @@ run_ci_stage() {
 
 run_msrv_stage() {
   # Ordinary MSRV validates the default workspace, including comparison crates.
-  # Optional allocator feature builds belong to explicit qualification.
-  cargo build --locked --workspace --all-targets
+  # MSRV only compiles. Avoid paying for dependency optimization here.
+  cargo build --locked --workspace --all-targets --config 'profile.dev.package."*".opt-level=0'
 }
 
 run_allocator_stage() {

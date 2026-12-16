@@ -114,7 +114,7 @@ class WorkflowIsolationTests(unittest.TestCase):
 
     def gate(self, supply_result, *, event="pull_request"):
         gate = self.jobs["merge-gate"]
-        self.assertIn("    if: always()\n", gate)
+        self.assertIn("    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e')\n", gate)
         marker = "          python3 - <<'PY'\n"
         program = textwrap.dedent(gate.split(marker, 1)[1].split("\n          PY", 1)[0])
         dependencies = re.findall(r"(?m)^      - ([a-z][a-z0-9-]*)$", gate.split("    if: always()", 1)[0])

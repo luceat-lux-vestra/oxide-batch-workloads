@@ -139,7 +139,7 @@ def validate(root, native, read_yaml, fail):
                     msrv_consumers.append((path, job_name, job, jobs))
                 if isinstance(uses, str) and uses.startswith("taiki-e/install-action@"):
                     opts = step.get("with", {})
-                    if opts.get("checksum") not in (True, "true") or opts.get("fallback") != "none" or not re.fullmatch(r"(cargo-deny|sccache|zizmor)", str(opts.get("tool"))):
+                    if opts.get("checksum") not in (True, "true") or opts.get("fallback") != "none" or not re.fullmatch(r"(cargo-deny|cargo-nextest|sccache|zizmor)", str(opts.get("tool"))):
                         fail("unverified tool installer contract: " + path)
     validate_msrv_binding(root, tracked, msrv_owners, msrv_consumers, fail)
     validate_actionlint(root, tracked, lint_owners, runner_owner, read_yaml, fail)

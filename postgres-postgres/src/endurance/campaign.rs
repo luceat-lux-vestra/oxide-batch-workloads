@@ -9,7 +9,7 @@ use super::evidence::{now_unix_nanos, EvidenceStore};
 use super::guarded_batch::{
     execute_guarded_bounded_batch, GuardedBatchResult, GuardedBatchStopReason,
 };
-use super::resume::{reconcile_resume_status, ResumeState, ResumeStatus};
+use super::resume::{reconcile_validated_campaign, ResumeState, ResumeStatus};
 
 const RUN_CAMPAIGN_SCHEMA: &str = "oxide-batch-workloads.endurance-run-campaign";
 const SCHEMA_VERSION: u32 = 1;
@@ -95,11 +95,14 @@ pub async fn execute_acceptance_campaign_with_policy(
 ) -> Result<CampaignRunResult> {
     validate_policy(policy)?;
 
-    let campaign_started_at_unix_nanos_utc = {
+    let (campaign_started_at_unix_nanos_utc, initial_resume) = {
         let store = EvidenceStore::open(evidence_root, campaign_id, workload_binary)?;
-        store.campaign().created_at_unix_nanos_utc
+        let campaign = store.campaign();
+        (
+            campaign.created_at_unix_nanos_utc,
+            reconcile_validated_campaign(evidence_root, campaign)?,
+        )
     };
-    let initial_resume = reconcile_resume_status(evidence_root, campaign_id, workload_binary)?;
 
     run_acceptance_loop(
         campaign_id,

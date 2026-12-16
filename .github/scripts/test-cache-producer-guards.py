@@ -112,7 +112,7 @@ def test_consumers() -> None:
         assert "VERSION_ID=" in source
         assert 'test "$(uname -m)" = aarch64' in source
         assert "SCCACHE_VERSION:" not in source
-        assert "cache-hit == 'true'" not in source
+        assert f"steps.{step}.outputs.cache-hit" not in source
         assert "No compatible protected-main" in source
         assert "if read_errors != 0:" in source
         assert "if write_errors != rust_misses:" in source
