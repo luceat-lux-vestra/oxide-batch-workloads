@@ -6,7 +6,9 @@ name: CI
 # remain valid branch protection inputs.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    branches: [main]
+  push:
     branches: [main]
   workflow_dispatch: {}
 
@@ -14,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -294,6 +296,7 @@ jobs:
     needs: [discover, java-lts]
     env:
       JAVA_LTS_MAJOR: ${{ needs.java-lts.outputs.major }}
+      WORKLOAD_CI_TIER: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'run-full-e2e') && 'fast' || 'full' }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
     strategy:
@@ -306,7 +309,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup ARM latest Java LTS for PostgreSQL/Java workload
-        if: ${{ matrix.name == 'postgres-postgres' }}
+        if: matrix.name == 'postgres-postgres' && env.WORKLOAD_CI_TIER == 'full'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
@@ -322,6 +325,7 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: ${{ matrix.path }}
           cache-targets: ${{ matrix.name != 'csv-postgres' }}
 
@@ -427,13 +431,66 @@ jobs:
         if: matrix.name == 'csv-postgres' && steps.enable-final-sccache.outcome == 'success'
         run: sccache --zero-stats
 
+      - name: Install PostgreSQL test tools
+        if: matrix.name == 'postgres-postgres'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mold
+          echo 'RUSTFLAGS=-C link-arg=-fuse-ld=mold' >> "$GITHUB_ENV"
+
+      - name: Install nextest for bounded PostgreSQL tests
+        if: matrix.name == 'postgres-postgres' && env.WORKLOAD_CI_TIER == 'fast'
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-nextest
+          checksum: true
+          fallback: none
+
+      - name: Select Java reference outputs by source and toolchain
+        id: oracle
+        if: matrix.name == 'postgres-postgres' && env.WORKLOAD_CI_TIER == 'full'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tree="$(git rev-parse HEAD:postgres-postgres/benchmark/java)"
+          script="$(git rev-parse HEAD:postgres-postgres/ci/validate)"
+          jdk="$(javac -version | awk '{print $2}')"
+          mvn_version="$(mvn -B -v | awk '/^Apache Maven / {print $3}')"
+          test -n "$jdk" && test -n "$mvn_version" || exit 1
+          echo "key=java-oracle-v1-$RUNNER_OS-$RUNNER_ARCH-zulu-$jdk-$mvn_version-$tree-$script" >> "$GITHUB_OUTPUT"
+
+      - name: Restore verified Java reference outputs
+        id: oracle-cache
+        if: steps.oracle.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.oracle.outputs.key }}
+          path: |
+            postgres-postgres/benchmark/java/raw-jdbc/target/*.jar
+            postgres-postgres/benchmark/java/raw-jdbc/target/dependency
+            postgres-postgres/benchmark/java/spring-batch/target/*.jar
+            postgres-postgres/benchmark/java/spring-batch/target/dependency
+
       - name: Run workload CI contract
         id: contract
+        env:
+          JAVA_ORACLE_HIT: ${{ steps.oracle-cache.outputs.cache-hit == 'true' }}
         working-directory: ${{ matrix.path }}
         run: |
           set +e
           ./ci/validate ci
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Save validated Java reference outputs on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.oracle.outputs.key != '' && steps.oracle-cache.outputs.cache-hit != 'true' && steps.contract.outputs.exit_code == '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.oracle.outputs.key }}
+          path: |
+            postgres-postgres/benchmark/java/raw-jdbc/target/*.jar
+            postgres-postgres/benchmark/java/raw-jdbc/target/dependency
+            postgres-postgres/benchmark/java/spring-batch/target/*.jar
+            postgres-postgres/benchmark/java/spring-batch/target/dependency
 
       - name: Verify restore-only Final compiler-cache health
         if: ${{ always() && matrix.name == 'csv-postgres' && steps.enable-final-sccache.outcome == 'success' }}
@@ -529,6 +586,7 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: ${{ matrix.path }}
 
       - name: Run workload MSRV contract
@@ -910,7 +968,7 @@ jobs:
 
           dependency_result = needs.get("dependency-review", {}).get("result")
           expected_dependency = "success" if event == "pull_request" else "skipped"
-          if event not in {"pull_request", "workflow_dispatch"}:
+          if event not in {"pull_request", "workflow_dispatch", "push"}:
               errors.append(f"unexpected CI event: {event!r}")
           if dependency_result != expected_dependency:
               errors.append(

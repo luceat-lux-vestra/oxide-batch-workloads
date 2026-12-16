@@ -473,7 +473,7 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             values["codeql-runtime"] = {
                 "result": "success" if event == "pull_request" and codeql_required == "true" else "skipped"
             }
-            if event == "workflow_dispatch":
+            if event in {"workflow_dispatch", "push"}:
                 values["dependency-review"] = {"result": "skipped"}
             for name, result in (changes or {}).items():
                 values[name] = {"result": result}
@@ -492,6 +492,7 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             ("valid PR", {}),
             ("valid scoped PR", {"scopes": {"jberet_clean": "true", "governance": "true"}}),
             ("valid CodeQL runtime PR", {"codeql_required": "true"}),
+            ("valid main", {"event": "push"}),
             ("valid manual", {"event": "workflow_dispatch"}),
         ):
             with self.subTest(label=label):
@@ -535,7 +536,7 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
             ("manual claimed diff review", {"event": "workflow_dispatch",
                                              "changes": {"dependency-review": "success"}}),
             ("draft", {"draft": "true"}),
-            ("unrecognized event", {"event": "push"}),
+            ("unrecognized event", {"event": "schedule"}),
         ):
             with self.subTest(label=label):
                 actual = run(**kwargs)

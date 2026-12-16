@@ -13,7 +13,7 @@ use super::campaign::{CANONICAL_MINIMUM_COMPLETED_ITERATIONS, CANONICAL_MINIMUM_
 use super::evidence::{
     atomic_write_json, load_existing_campaign_readonly, now_unix_nanos, CampaignRecord,
 };
-use super::resume::{reconcile_resume_status, ResumeState, ResumeStatus};
+use super::resume::{reconcile_validated_campaign, ResumeState, ResumeStatus};
 use super::{plan_iteration, EnduranceFailure};
 
 const SUMMARY_SCHEMA: &str = "oxide-batch-workloads.endurance-summary";
@@ -276,7 +276,7 @@ fn collect_evidence(
         );
     }
 
-    let resume = reconcile_resume_status(evidence_root, campaign_id, workload_binary)?;
+    let resume = reconcile_validated_campaign(evidence_root, &campaign)?;
     let campaign_dir = evidence_root.join(campaign_id);
     let lifecycle = scan_events(&campaign_dir.join("events.jsonl"), campaign_id)?;
     let failures = scan_failures(&campaign_dir.join("failures"), campaign_id)?;

@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::evidence::load_existing_campaign_readonly;
+use super::evidence::{load_existing_campaign_readonly, CampaignRecord};
 use super::{
     plan_iteration, IterationPlan, CANONICAL_CHUNK_SIZE, CANONICAL_CURSOR_FETCH_SIZE,
     CANONICAL_PAGING_PAGE_SIZE, CANONICAL_SEED, CANONICAL_SOURCE_ROWS,
@@ -99,6 +99,16 @@ pub fn reconcile_resume_status(
             }
         };
 
+    reconcile_validated_campaign(evidence_root, &campaign)
+}
+
+// Only reuse the record inside the same read-only operation. Every new
+// resume, summary or execution must validate the on-disk executable again.
+pub(super) fn reconcile_validated_campaign(
+    evidence_root: &Path,
+    campaign: &CampaignRecord,
+) -> Result<ResumeStatus> {
+    let campaign_id = campaign.campaign_id.as_str();
     if campaign.workload != WORKLOAD_NAME
         || campaign.oxide_batch_version != OXIDE_BATCH_VERSION
         || campaign.source_rows != CANONICAL_SOURCE_ROWS

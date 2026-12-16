@@ -118,7 +118,23 @@ root.
 
 ### `ci/validate ci`
 
-Runs the entry's full required validation. The entry owns its own formatting,
+Runs the entry's required validation for its tier. The default for local calls,
+manual dispatch and main pushes is full. Ordinary PRs request fast validation.
+Apply the `run-full-e2e` label for full PR validation, including later pushes.
+Only postgres-postgres currently distinguishes tiers. Its fast suite retains
+formatting, Clippy, static guards, unit, resume, summary, paging boundary and
+reader parity tests. This suite uses a disposable PostgreSQL tmpfs with
+durability disabled. Only the full route runs Java parity, the remaining
+integration tests, crash and restart scenarios on the standard disk volume.
+Require successful full qualification before release. A green fast gate alone
+does not establish full qualification.
+
+Full CI can reuse Java reference JARs and dependencies from a successful
+protected main build under the same Java source tree, validation script,
+toolchain and platform. Missing entries build and inspect the Maven dependency
+graph. Every full run still validates the POMs and executes the comparisons.
+
+The entry owns its own formatting,
 linting, build, services/bootstrap, migrations, tests, smoke scenarios, and
 cleanup. The central workflow does not duplicate these commands.
 
