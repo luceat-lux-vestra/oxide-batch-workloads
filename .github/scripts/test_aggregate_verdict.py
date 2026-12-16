@@ -421,8 +421,8 @@ class AggregateWorkflowIndependenceTests(unittest.TestCase):
     def test_final_gate_declares_all_semantic_authorities(self) -> None:
         source = (MODULE_PATH.parents[1] / "workflows" / "ci.yml").read_text(encoding="utf-8")
         gate = source.split("  merge-gate:\n", 1)[1]
-        self.assertIn("    if: always()", gate)
-        self.assertIn("    name: Merge Gate", gate)
+        self.assertIn("    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e')", gate)
+        self.assertIn("    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'run-full-e2e' && 'Unrelated label' || 'Merge Gate' }}", gate)
         for name in (
             "discover", "ci-shard", "msrv-shard", "workloads-ci", "workloads-msrv", "supply-chain", "dependency-review",
             "jberet-clean-qualification", "jberet-crash-qualification",

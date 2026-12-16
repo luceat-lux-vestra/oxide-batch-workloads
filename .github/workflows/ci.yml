@@ -5,9 +5,8 @@ name: CI
 # `supply-chain`) must always be producible on every relevant PR so they
 # remain valid branch protection inputs.
 on:
-  workflow_call:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches: [main]
   push:
     branches: [main]
@@ -17,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.action == 'labeled' && github.event.label.name != 'run-full-e2e' && github.run_id || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -25,6 +24,7 @@ env:
 
 jobs:
   java-lts:
+    if: github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e'
     uses: $/.github/workflows/java-lts.yml
     permissions: {}
 
@@ -32,7 +32,7 @@ jobs:
   # The previous separate workflow is consolidated to avoid remote status polling.
   dependency-review:
     name: dependency-review
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e')
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:
@@ -49,6 +49,7 @@ jobs:
   # repository-wide provenance/evidence policy. Never knows a workload's
   # business logic.
   discover:
+    if: github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e'
     name: discover
     permissions:
       contents: read
@@ -612,7 +613,7 @@ jobs:
   workloads-ci:
     name: workloads-ci
     needs: [discover, ci-shard]
-    if: always()
+    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e')
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     steps:
@@ -654,7 +655,7 @@ jobs:
   workloads-msrv:
     name: workloads-msrv
     needs: [discover, msrv-shard]
-    if: always()
+    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e')
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     steps:
@@ -829,6 +830,7 @@ jobs:
   # enforce exact identity/full coverage; supply-chain independently verifies
   # canonical real-workload completeness before scanning every workload.
   reserved-cargo-ci:
+    if: github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e'
     name: Reserved Cargo Projects
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 30
@@ -867,7 +869,8 @@ jobs:
           done
 
   merge-gate:
-    name: Merge Gate
+    # A skipped job on an unrelated label must never satisfy branch protection.
+    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'run-full-e2e' && 'Unrelated label' || 'Merge Gate' }}
     needs:
       - java-lts
       - discover
@@ -883,7 +886,7 @@ jobs:
       - pr4-semantic-qualification
       - repository-governance-policy
       - codeql-runtime
-    if: always()
+    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'run-full-e2e')
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     permissions: {}
