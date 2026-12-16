@@ -741,8 +741,8 @@ run_ci_stage() {
 
 run_msrv_stage() {
   # Ordinary MSRV validates the default workspace, including comparison crates.
-  # Optional allocator feature builds belong to explicit qualification.
-  cargo build --locked --workspace --all-targets
+  # MSRV only compiles. Avoid paying for dependency optimization here.
+  cargo build --locked --workspace --all-targets --config 'profile.dev.package."*".opt-level=0'
 }
 
 run_allocator_stage() {

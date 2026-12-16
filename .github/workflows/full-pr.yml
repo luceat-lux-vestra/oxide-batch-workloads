@@ -1,0 +1,17 @@
+# Isolate label events so an unrelated label can neither restart a PR
+# nor post a skipped check under the required Merge Gate name.
+name: Full PR qualification
+on:
+  pull_request:
+    types: [labeled]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  full:
+    name: Full qualification
+    if: github.event.label.name == 'run-full-e2e' && github.event.pull_request.draft == false
+    uses: $/.github/workflows/ci.yml
