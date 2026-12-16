@@ -308,8 +308,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup ARM latest Java LTS for PostgreSQL/Java workload
-        if: matrix.name == 'postgres-postgres' && env.WORKLOAD_CI_TIER == 'full'
+      - name: Prepare workload tools
+        id: prepare
+        working-directory: ${{ matrix.path }}
+        run: |
+          if [ -f ci/prepare ]; then ./ci/prepare; fi
+
+      - name: Setup current Java LTS where required
+        if: steps.prepare.outputs.java == 'true'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
@@ -431,66 +437,44 @@ jobs:
         if: matrix.name == 'csv-postgres' && steps.enable-final-sccache.outcome == 'success'
         run: sccache --zero-stats
 
-      - name: Install PostgreSQL test tools
-        if: matrix.name == 'postgres-postgres'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends mold
-          echo 'RUSTFLAGS=-C link-arg=-fuse-ld=mold' >> "$GITHUB_ENV"
-
-      - name: Install nextest for bounded PostgreSQL tests
-        if: matrix.name == 'postgres-postgres' && env.WORKLOAD_CI_TIER == 'fast'
+      - name: Install nextest where required
+        if: steps.prepare.outputs.nextest == 'true'
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-nextest
           checksum: true
           fallback: none
 
-      - name: Select Java reference outputs by source and toolchain
+      - name: Identify reusable workload outputs
         id: oracle
-        if: matrix.name == 'postgres-postgres' && env.WORKLOAD_CI_TIER == 'full'
-        shell: bash
+        working-directory: ${{ matrix.path }}
         run: |
-          set -euo pipefail
-          tree="$(git rev-parse HEAD:postgres-postgres/benchmark/java)"
-          script="$(git rev-parse HEAD:postgres-postgres/ci/validate)"
-          jdk="$(javac -version | awk '{print $2}')"
-          mvn_version="$(mvn -B -v | awk '/^Apache Maven / {print $3}')"
-          test -n "$jdk" && test -n "$mvn_version" || exit 1
-          echo "key=java-oracle-v1-$RUNNER_OS-$RUNNER_ARCH-zulu-$jdk-$mvn_version-$tree-$script" >> "$GITHUB_OUTPUT"
+          if [ -f ci/cache-inputs ]; then ./ci/cache-inputs; fi
 
-      - name: Restore verified Java reference outputs
+      - name: Restore exact workload outputs
         id: oracle-cache
         if: steps.oracle.outputs.key != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.oracle.outputs.key }}
-          path: |
-            postgres-postgres/benchmark/java/raw-jdbc/target/*.jar
-            postgres-postgres/benchmark/java/raw-jdbc/target/dependency
-            postgres-postgres/benchmark/java/spring-batch/target/*.jar
-            postgres-postgres/benchmark/java/spring-batch/target/dependency
+          path: ${{ steps.oracle.outputs.paths }}
 
       - name: Run workload CI contract
         id: contract
         env:
-          JAVA_ORACLE_HIT: ${{ steps.oracle-cache.outputs.cache-hit == 'true' }}
+          WORKLOAD_CACHE_HIT: ${{ steps.oracle-cache.outputs.cache-hit == 'true' }}
         working-directory: ${{ matrix.path }}
         run: |
           set +e
           ./ci/validate ci
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
 
-      - name: Save validated Java reference outputs on main
+      - name: Save validated workload outputs on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.oracle.outputs.key != '' && steps.oracle-cache.outputs.cache-hit != 'true' && steps.contract.outputs.exit_code == '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.oracle.outputs.key }}
-          path: |
-            postgres-postgres/benchmark/java/raw-jdbc/target/*.jar
-            postgres-postgres/benchmark/java/raw-jdbc/target/dependency
-            postgres-postgres/benchmark/java/spring-batch/target/*.jar
-            postgres-postgres/benchmark/java/spring-batch/target/dependency
+          path: ${{ steps.oracle.outputs.paths }}
 
       - name: Verify restore-only Final compiler-cache health
         if: ${{ always() && matrix.name == 'csv-postgres' && steps.enable-final-sccache.outcome == 'success' }}

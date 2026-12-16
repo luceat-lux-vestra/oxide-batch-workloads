@@ -69,7 +69,7 @@ run_raw_jdbc_static_guards() {
   python3 benchmark/java/ci/test-validate-poms.py
   python3 benchmark/java/ci/validate-poms.py
   select_benchmark_java
-  if [[ "${JAVA_ORACLE_HIT:-false}" != true ]]; then
+  if [[ "${WORKLOAD_CACHE_HIT:-false}" != true ]]; then
     build_java_oracle
   fi
   require_java_outputs
@@ -131,7 +131,6 @@ build_java_oracle() {
     exit 1
   fi
   rm -f "$dependency_tree"
-
 }
 
 require_java_outputs() {

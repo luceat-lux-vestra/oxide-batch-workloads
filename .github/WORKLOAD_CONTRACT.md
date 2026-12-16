@@ -69,7 +69,10 @@ The central workflow knows only:
 1. how to validate and discover registered entries;
 2. that each registered entry is a Cargo project with an executable
    `<entry>/ci/validate`;
-3. how to invoke the `ci` and, when applicable, `msrv` stages;
+3. how to invoke the `ci` and, when applicable, `msrv` stages. Optional
+   workload-owned `ci/prepare` and `ci/cache-inputs` hooks request runner tools
+   and identify reusable outputs. These run after checkout under the same
+   read-only token as validation. Only protected main can publish shared entries.
 4. how to resolve each entry's MSRV from that entry's own `Cargo.toml`;
 5. how to collect normalized CI/MSRV shard results and compute fail-closed
    aggregate verdicts; and
