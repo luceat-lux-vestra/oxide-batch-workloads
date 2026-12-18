@@ -2,7 +2,7 @@
 
 Read and apply these repository-local authorities before work:
 
-- [EG-AI-001 execution policy](docs/engineering/agent-execution-policy.md)
+- [EG-AI-001 execution policy](docs/engineering/agent-execution-policy.md): EG-AI-001 (v2) — 3-layer model (Layer 1 + Layer 3 active; no local Layer 2 contract), authorization, bounded work units, review isolation, replacement-first design, native CI observation, and anti-hardcoding.
 - [Agent recovery](docs/engineering/agent-recovery.md)
 - [Workload validation policy](docs/engineering/workloads-agent-policy.md)
 - [Native repository governance](GOVERNANCE.md)
