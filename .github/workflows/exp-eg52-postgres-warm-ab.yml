@@ -1,0 +1,183 @@
+name: EG52 disposable PostgreSQL warm-to-warm A/B
+on:
+  push:
+    branches:
+      - exp/eg52-postgres-warm-ab
+    paths:
+      - .github/workflows/exp-eg52-postgres-warm-ab.yml
+      - postgres-postgres/tests/source_stability.rs
+permissions:
+  contents: read
+
+jobs:
+  paired:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_NET_OFFLINE: 'true'
+      WORKLOAD_CACHE_HIT: 'true'
+      SCCACHE_CACHE_SIZE: 768M
+      WORKLOAD_CI_TIER: full
+    defaults:
+      run:
+        shell: bash
+        working-directory: postgres-postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify isolated workflow identity and prepare tooling
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-warm-ab
+          test "$GITHUB_EVENT_NAME" = push
+          jq -e '.created == true and .deleted == false and .before == ("0" * 40)' "$GITHUB_EVENT_PATH" >/dev/null
+          base="$(git rev-parse HEAD^)"
+          test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
+          expected="$(printf '%s\n' .github/workflows/exp-eg52-postgres-warm-ab.yml postgres-postgres/tests/source_stability.rs)"
+          test "$(git diff --name-only "$base" HEAD -- :/)" = "$expected"
+          test "$(git rev-parse HEAD:postgres-postgres/tests/source_stability.rs)" = 91283d5fab2bd492587c71825f18319b12cba41b
+          test "$(uname -m)" = aarch64
+          ./ci/prepare
+
+      - name: Resolve canonical Java LTS on the same runner
+        id: java
+        run: |
+          set -euo pipefail
+          source ../.github/scripts/java-lts.sh
+          major="$(resolve_java_lts)"
+          printf 'major=%s\n' "$major" >> "$GITHUB_OUTPUT"
+          printf 'JAVA_LTS_MAJOR=%s\n' "$major" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: ${{ steps.java.outputs.major }}
+          check-latest: true
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457
+        with:
+          tool: sccache@0.21.0
+          checksum: true
+          fallback: none
+
+      - name: Derive current canonical Java oracle key
+        id: oracle
+        run: ./ci/cache-inputs
+
+      - name: Restore exact existing protected-main Java oracle without writing
+        id: java-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: ${{ steps.oracle.outputs.key }}
+          path: ${{ steps.oracle.outputs.paths }}
+          fail-on-cache-miss: true
+
+      - name: Prepare identical locked offline inputs and oracle evidence
+        env:
+          ORACLE_HIT: ${{ steps.java-restore.outputs.cache-hit }}
+          ORACLE_KEY: ${{ steps.oracle.outputs.key }}
+        run: |
+          set -euo pipefail
+          test "$ORACLE_HIT" = true
+          CARGO_NET_OFFLINE=false cargo fetch --locked
+          work="$RUNNER_TEMP/eg52-warm-ab"
+          mkdir "$work"
+          for module in raw-jdbc spring-batch; do
+            compgen -G "benchmark/java/$module/target/*.jar" >/dev/null
+          done
+          {
+            git rev-parse HEAD
+            printf '%s\n' "${ImageOS:?}" "${ImageVersion:?}" "$(uname -m)"
+            mold --version
+            gcc --version
+            rustc -Vv
+            cargo -V
+            sccache --version
+            sha256sum "$(command -v sccache)" | awk '{print $1}'
+            printf '%s\n' "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$CARGO_NET_OFFLINE" "$ORACLE_KEY"
+            grep '^VERSION_ID=' /etc/os-release
+            sha256sum Cargo.lock
+            find benchmark/java -type f -path '*/target/*' -name '*.jar' -print0 |
+              sort -z | xargs -0 -r sha256sum
+          } > "$work/inputs"
+          printf "INPUT_FINGERPRINT="; sha256sum "$work/inputs" | cut -d " " -f1
+      - name: Seed native target and compiler separately, then compare warm contracts locally
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/eg52-warm-ab"
+          export SCCACHE_DIR="$work/compiler"
+          test ! -e target
+          test -z "$(docker compose ps -q)"
+          docker compose pull
+          db_image="$(docker compose config --images)"
+          test "$(wc -l <<<"$db_image")" -eq 1
+          image_id="$(docker image inspect --format '{{.Id}}' "$db_image")"
+          printf 'POSTGRES_IMAGE_ID=%s\n' "$image_id"
+          verify_identity() {
+            test "$(docker image inspect --format '{{.Id}}' "$db_image")" = "$image_id"
+            grep -E '  (Cargo.lock|benchmark/java/)' "$work/inputs" | sha256sum -c -
+            test -z "$(docker compose ps -q)"
+          }
+          run_contract() {
+            local name="$1"; shift
+            verify_identity
+            if ! /usr/bin/time -f '%e' -o "$work/$name.seconds" \
+              env "$@" ./ci/validate ci >"$work/$name.log" 2>&1; then
+              tail -n 100 "$work/$name.log"
+              return 1
+            fi
+            verify_identity
+            printf '%s_CONTRACT_SECONDS=%s\n' "$name" "$(cat "$work/$name.seconds")"
+            grep -E '^(test result:|Ran [0-9]+ tests? in |Tests run:)' "$work/$name.log" |
+              sed -E 's/in [0-9.]+s?$/in TIME/;s/Time elapsed: [0-9.]+ s/Time elapsed: TIME/' |
+              LC_ALL=C sort > "$work/$name.outcomes"
+            test -s "$work/$name.outcomes"
+          }
+          inventory() {
+            local name="$1"
+            cargo test --offline --locked --workspace -- --list >"$work/$name.list" 2>"$work/$name.list.stderr"
+            awk '/: test$/{print}' "$work/$name.list" | LC_ALL=C sort > "$work/$name.names"
+            test -s "$work/$name.names"
+          }
+          unset RUSTC_WRAPPER SCCACHE_LOCAL_RW_MODE
+          run_contract native_seed
+          mv target "$work/native-target"
+
+          run_contract compiler_seed RUSTC_WRAPPER=sccache
+          sccache --stop-server
+          rm -rf -- "$PWD/target"  # disposable target just generated by compiler_seed
+
+          # Measure cache representations locally, never upload or save them.
+          # Both arms share the pre-fetched Cargo home and same Java oracle.
+          mkdir "$work/timed"
+          /usr/bin/time -f 'PACK_NATIVE_TARGET_SECONDS=%e' tar --zstd -cf "$work/timed/native.tar.zst" -C "$work" native-target
+          /usr/bin/time -f 'PACK_COMPILER_ONLY_SECONDS=%e' tar --zstd -cf "$work/timed/compiler.tar.zst" -C "$work" compiler
+          printf 'LOCAL_ARCHIVE_BYTES\n'
+          stat -c '%n %s' "$work"/timed/*.tar.zst
+
+          mv "$work/native-target" target
+          run_contract native_warm
+          inventory native_warm
+          rm -rf -- "$PWD/target"  # disposable target just used by native_warm
+          test ! -e target
+          SCCACHE_LOCAL_RW_MODE=READ_ONLY sccache --zero-stats
+          run_contract compiler_warm RUSTC_WRAPPER=sccache SCCACHE_LOCAL_RW_MODE=READ_ONLY
+          sccache --show-stats --stats-format=json >"$work/warm-stats.json"
+          sccache --stop-server
+          jq -e '.effective_cache_mode == "ReadOnly" and .stats.cache_hits.counts.Rust > 0 and
+            .stats.cache_writes == 0 and .stats.cache_read_errors == 0 and
+            .stats.cache_write_errors == ([.stats.cache_misses.counts[]] | add // 0)' "$work/warm-stats.json"
+          inventory compiler_warm
+          cmp "$work/native_warm.outcomes" "$work/compiler_warm.outcomes"
+          cmp "$work/native_warm.names" "$work/compiler_warm.names"
+          wc -l "$work/native_warm.names"
+          echo 'LOCAL_ONLY: transport, service cache compression/target cleanup, and matched cross-job setup not measured.'
