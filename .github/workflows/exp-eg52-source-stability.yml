@@ -1,0 +1,51 @@
+name: EG52 source stability targeted qualification
+on:
+  push:
+    branches: [exp/eg52-source-stability]
+    paths:
+      - .github/workflows/exp-eg52-source-stability.yml
+      - postgres-postgres/tests/source_stability.rs
+
+permissions:
+  contents: read
+
+jobs:
+  source-stability:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 12
+    env:
+      WORKLOAD_CI_TIER: full
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        shell: bash
+        working-directory: postgres-postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact base and isolated test inputs
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/exp/eg52-source-stability
+          base="$(git rev-parse HEAD^)"
+          test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
+          expected="$(printf '%s\n' .github/workflows/exp-eg52-source-stability.yml postgres-postgres/tests/source_stability.rs)"
+          test "$(git diff --name-only "$base" HEAD -- :/)" = "$expected"
+          ./ci/prepare
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.100.1
+          components: rustfmt
+      - name: Run exactly the native source-stability test binary
+        run: |
+          set -euo pipefail
+          trap 'docker compose down --volumes' EXIT
+          rustc -Vv
+          cargo -V
+          rustfmt --edition 2024 --config skip_children=true --check tests/source_stability.rs
+          docker compose up -d --wait --wait-timeout 60
+          docker compose config --images
+          docker compose exec -T postgres psql -U oxide_batch_workload -d postgres_postgres_workload -Atqc 'show server_version'
+          cargo test --locked -p postgres-postgres --test source_stability -- --test-threads=1 --nocapture
