@@ -24,15 +24,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Verify exact base and isolated test inputs
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/exp/eg52-source-stability
-          base="$(git rev-parse HEAD^)"
+          prior="$(git rev-parse HEAD^)"
+          test "$prior" = c32ecbf4b32be77b629b70d29046a018d9599968
+          base="$(git rev-parse HEAD^^)"
           test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
           expected="$(printf '%s\n' .github/workflows/exp-eg52-source-stability.yml postgres-postgres/tests/source_stability.rs)"
           test "$(git diff --name-only "$base" HEAD -- :/)" = "$expected"
+          test "$(git diff --name-only "$prior" HEAD -- :/)" = "$expected"
           ./ci/prepare
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:

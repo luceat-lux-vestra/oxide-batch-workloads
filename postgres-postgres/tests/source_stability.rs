@@ -31,8 +31,12 @@ async fn wait_for_guard_and_blocked_writer(
 ) {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
+        // The direct source guard retains this tag. The writer is on a
+        // separate framework-managed backend. In this serial, disposable DB
+        // require the actual workload INSERT and our keeper PID, not
+        // merely another session with the expected lock mode.
         let reached: bool = sqlx::query_scalar(
-            "SELECT EXISTS (                  SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)                  WHERE a.application_name = $1 AND a.datname = current_database()                    AND l.relation = 'app_source.source_customer'::regclass                    AND l.mode = 'ShareLock' AND l.granted              ) AND EXISTS (                  SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)                  WHERE a.application_name = $1 AND a.datname = current_database()                    AND l.relation = 'app_business.customer_projection'::regclass                    AND l.mode = 'RowExclusiveLock' AND NOT l.granted                    AND $2 = ANY(pg_blocking_pids(l.pid))              )",
+            "SELECT EXISTS (                  SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)                  WHERE a.application_name = $1 AND a.datname = current_database()                    AND l.relation = 'app_source.source_customer'::regclass                    AND l.mode = 'ShareLock' AND l.granted              ) AND EXISTS (                  SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)                  WHERE a.datname = current_database() AND a.usename = current_user                    AND a.state = 'active'                    AND a.query ~ '^[[:space:]]*INSERT INTO app_business[.]customer_projection[[:space:]]*[(]'                    AND l.relation = 'app_business.customer_projection'::regclass                    AND l.mode = 'RowExclusiveLock' AND NOT l.granted                    AND $2 = ANY(pg_blocking_pids(l.pid))              )",
         )
         .bind(application_name)
         .bind(keeper_pid)
@@ -92,8 +96,9 @@ async fn source_write_waits_for_guard(reader: &str, size_flag: &str, seed: u64) 
         .await
         .expect("read the exact keeper backend PID");
 
-    // Tag every connection made by the real child, including the guard
-    // and writer connections, so unrelated locks cannot satisfy the proof.
+    // Tag the direct SQLx source-guard connection. OxideBatch assigns
+    // its own startup name to writer connections; the exact keeper PID
+    // and pending projection lock identify the writer separately.
     let database_url = support::database_url();
     let separator = if database_url.contains('?') { '&' } else { '?' };
     let tagged_url = format!("{database_url}{separator}application_name={import_name}");
