@@ -29,14 +29,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
 
       - name: Verify isolated workflow identity and prepare tooling
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-cold-compiler
-          test "$(git rev-parse HEAD^)" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
-          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/exp-eg52-postgres-cold-compiler.yml
+          test "$(git rev-parse HEAD^)" = 161d8f465cca275464d358ab23890629a901b786
+          base="$(git rev-parse HEAD^^)"
+          test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
+          test "$(git diff --name-only "$base" HEAD -- :/)" = .github/workflows/exp-eg52-postgres-cold-compiler.yml
           test "$(uname -m)" = aarch64
           ./ci/prepare
 
@@ -122,10 +124,11 @@ jobs:
           sccache --zero-stats
           measure cold_with_read_only_compiler_cache env RUSTC_WRAPPER=sccache
           sccache --show-stats --stats-format=json | tee "$logs/read-only.json"
-          jq -e '(.cache_hits.counts.Rust // 0) > 0 and
-            (.cache_writes // 0) == 0 and
-            (.cache_read_errors // 0) == 0 and
-            (.cache_write_errors // 0) == 0' "$logs/read-only.json"
+          jq -e '.effective_cache_mode == "ReadOnly" and
+            (.stats.cache_hits.counts.Rust | type == "number" and . > 0) and
+            .stats.cache_writes == 0 and
+            .stats.cache_read_errors == 0 and
+            .stats.cache_write_errors == 0' "$logs/read-only.json"
           cmp "$logs/cold_no_compiler_cache.targets" "$logs/ephemeral_seed.targets"
           cmp "$logs/cold_no_compiler_cache.targets" "$logs/cold_with_read_only_compiler_cache.targets"
           printf 'identical test executable targets: %s\n' "$(wc -l <"$logs/cold_no_compiler_cache.targets")"
