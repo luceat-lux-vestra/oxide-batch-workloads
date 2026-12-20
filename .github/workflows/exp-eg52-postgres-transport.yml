@@ -1,0 +1,264 @@
+name: EG52 PostgreSQL isolated transport comparison
+
+on:
+  push:
+    branches: [exp/eg52-postgres-transport]
+    paths: ['.github/workflows/exp-eg52-postgres-transport.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    uses: ./.github/workflows/java-lts.yml
+    permissions: {}
+
+  seed:
+    needs: java
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 768M
+      WORKLOAD_CI_TIER: full
+      JAVA_LTS_MAJOR: ${{ needs.java.outputs.major }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: postgres-postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify isolated workflow identity and prepare tooling
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-transport
+          base="$(git rev-parse HEAD^)"
+          test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
+          test "$(git diff --name-only "$base" HEAD -- :/)" = .github/workflows/exp-eg52-postgres-transport.yml
+          test "$(uname -m)" = aarch64
+          ./ci/prepare
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: ${{ needs.java.outputs.major }}
+          check-latest: true
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457
+        with:
+          tool: sccache
+          checksum: true
+          fallback: none
+
+      - name: Derive current canonical Java oracle key
+        id: oracle
+        run: ./ci/cache-inputs
+
+      - name: Restore exact existing protected-main Java oracle without writing
+        id: java-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: ${{ steps.oracle.outputs.key }}
+          path: ${{ steps.oracle.outputs.paths }}
+          fail-on-cache-miss: true
+
+      - name: Prepare identical locked offline inputs and oracle evidence
+        env:
+          ORACLE_HIT: ${{ steps.java-restore.outputs.cache-hit }}
+          ORACLE_KEY: ${{ steps.oracle.outputs.key }}
+        run: |
+          set -euo pipefail
+          test "$ORACLE_HIT" = true
+          cargo fetch --locked
+          work="$RUNNER_TEMP/eg52-transport"
+          mkdir "$work"
+          for module in raw-jdbc spring-batch; do
+            compgen -G "benchmark/java/$module/target/*.jar" >/dev/null
+          done
+          {
+            git rev-parse HEAD^
+            rustc -Vv
+            cargo -V
+            sccache --version
+            sha256sum "$(command -v sccache)" | awk '{print $1}'
+            printf '%s\n' "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$ORACLE_KEY"
+            grep '^VERSION_ID=' /etc/os-release
+            sha256sum Cargo.lock
+            find benchmark/java -type f -path '*/target/*' -name '*.jar' -print0 |
+              sort -z | xargs -0 -r sha256sum
+          } > "$work/inputs"
+      - name: Compile and package one ephemeral seed
+        run: |
+          set -euo pipefail
+          test ! -e target
+          work="$RUNNER_TEMP/eg52-transport"
+          export SCCACHE_DIR="$work/compiler"
+          /usr/bin/time -f 'SEED_COMPILE_SECONDS=%e' env RUSTC_WRAPPER=sccache \
+            cargo test --offline --locked --workspace --no-run
+          sccache --stop-server
+          mkdir "$work/archive"
+          /usr/bin/time -f 'SEED_PACK_SECONDS=%e' tar --zstd -cf "$work/archive/cache.tar.zst" -C "$work" compiler
+          cp "$work/inputs" "$work/archive/inputs"
+          cd "$work/archive"
+          bytes=$(stat -c %s cache.tar.zst)
+          test "$bytes" -le 367001600
+          echo "ARCHIVE_BYTES=$bytes"
+          sha256sum cache.tar.zst inputs > SHA256SUMS
+      - name: Upload one temporary research artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pg-compiler-probe-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eg52-transport/archive
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  compare:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        arm: [baseline, seeded]
+        repeat: [1, 2]
+    needs: [java, seed]
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 768M
+      WORKLOAD_CI_TIER: full
+      JAVA_LTS_MAJOR: ${{ needs.java.outputs.major }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: postgres-postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify isolated workflow identity and prepare tooling
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-transport
+          base="$(git rev-parse HEAD^)"
+          test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
+          test "$(git diff --name-only "$base" HEAD -- :/)" = .github/workflows/exp-eg52-postgres-transport.yml
+          test "$(uname -m)" = aarch64
+          ./ci/prepare
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: ${{ needs.java.outputs.major }}
+          check-latest: true
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457
+        with:
+          tool: sccache
+          checksum: true
+          fallback: none
+
+      - name: Derive current canonical Java oracle key
+        id: oracle
+        run: ./ci/cache-inputs
+
+      - name: Restore exact existing protected-main Java oracle without writing
+        id: java-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: ${{ steps.oracle.outputs.key }}
+          path: ${{ steps.oracle.outputs.paths }}
+          fail-on-cache-miss: true
+
+      - name: Prepare identical locked offline inputs and oracle evidence
+        env:
+          ORACLE_HIT: ${{ steps.java-restore.outputs.cache-hit }}
+          ORACLE_KEY: ${{ steps.oracle.outputs.key }}
+        run: |
+          set -euo pipefail
+          test "$ORACLE_HIT" = true
+          cargo fetch --locked
+          work="$RUNNER_TEMP/eg52-transport"
+          mkdir "$work"
+          for module in raw-jdbc spring-batch; do
+            compgen -G "benchmark/java/$module/target/*.jar" >/dev/null
+          done
+          {
+            git rev-parse HEAD^
+            rustc -Vv
+            cargo -V
+            sccache --version
+            sha256sum "$(command -v sccache)" | awk '{print $1}'
+            printf '%s\n' "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$ORACLE_KEY"
+            grep '^VERSION_ID=' /etc/os-release
+            sha256sum Cargo.lock
+            find benchmark/java -type f -path '*/target/*' -name '*.jar' -print0 |
+              sort -z | xargs -0 -r sha256sum
+          } > "$work/inputs"
+      - name: Start transfer-inclusive timing
+        if: matrix.arm == 'seeded'
+        run: python3 -c 'import time; print(time.monotonic_ns())' > "$RUNNER_TEMP/eg52-transport/start"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: matrix.arm == 'seeded'
+        with:
+          name: pg-compiler-probe-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/eg52-transport/archive
+      - name: Verify archive identities and unpack read-only seed
+        if: matrix.arm == 'seeded'
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/eg52-transport"
+          cd "$work/archive"
+          sha256sum --check --strict SHA256SUMS
+          cmp inputs "$work/inputs"
+          tar --zstd -tf cache.tar.zst |
+            awk '$0 !~ /^compiler(\/|$)/ || $0 ~ /(^|\/)\.\.(\/|$)/ {bad=1} END {exit bad}'
+          tar --zstd --no-same-owner --no-same-permissions -xf cache.tar.zst -C "$work"
+          python3 -c 'import sys,time; print("TRANSPORT_SECONDS=%.3f" % ((time.monotonic_ns()-int(open(sys.argv[1]).read()))/1e9))' "$work/start"
+      - name: Execute unchanged disk-backed validation and report denominator
+        env:
+          ARM: ${{ matrix.arm }}
+        run: |
+          set -euo pipefail
+          test ! -e target
+          work="$RUNNER_TEMP/eg52-transport"
+          export CARGO_NET_OFFLINE=true WORKLOAD_CACHE_HIT=true
+          unset RUSTC_WRAPPER SCCACHE_LOCAL_RW_MODE
+          if [[ "$ARM" == seeded ]]; then
+            export SCCACHE_DIR="$work/compiler" RUSTC_WRAPPER=sccache SCCACHE_LOCAL_RW_MODE=READ_ONLY
+            sccache --zero-stats
+          fi
+          /usr/bin/time -f 'FULL_CONTRACT_SECONDS=%e' ./ci/validate ci 2>&1 | tee "$work/full.log"
+          grep -E '^(test result:|Ran [0-9]+ tests? in |Tests run:)' "$work/full.log" |
+            sed -E 's/in [0-9.]+s?$/in TIME/;s/Time elapsed: [0-9.]+ s/Time elapsed: TIME/' |
+            LC_ALL=C sort > "$work/outcomes"
+          test -s "$work/outcomes"
+          cat "$work/outcomes"
+          sha256sum "$work/outcomes"
+          grep -E '  benchmark/java/' "$work/inputs" | sha256sum -c -
+          test -z "$(docker compose ps -q)"
+          git diff --exit-code -- Cargo.toml Cargo.lock
+          if [[ "$ARM" == seeded ]]; then
+            sccache --show-stats --stats-format=json | tee "$work/read-only.json"
+            jq -e '.effective_cache_mode == "ReadOnly" and
+              .stats.cache_hits.counts.Rust > 0 and .stats.cache_writes == 0 and
+              .stats.cache_read_errors == 0 and
+              .stats.cache_write_errors == ([.stats.cache_misses.counts[]] | add // 0)' "$work/read-only.json"
+            sccache --stop-server
+          fi
