@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 15
     env:
       CARGO_INCREMENTAL: '0'
+      CARGO_NET_OFFLINE: 'true'
+      WORKLOAD_CACHE_HIT: 'true'
       SCCACHE_CACHE_SIZE: 768M
       WORKLOAD_CI_TIER: full
       JAVA_LTS_MAJOR: ${{ needs.java.outputs.major }}
@@ -30,13 +32,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
 
       - name: Verify isolated workflow identity and prepare tooling
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-transport
-          base="$(git rev-parse HEAD^)"
+          test "$(git rev-parse HEAD^)" = 3713acd5c18665a23517579283e2cb1eb6da3803
+          base="$(git rev-parse HEAD^^)"
           test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
           test "$(git diff --name-only "$base" HEAD -- :/)" = .github/workflows/exp-eg52-postgres-transport.yml
           test "$(uname -m)" = aarch64
@@ -78,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$ORACLE_HIT" = true
-          cargo fetch --locked
+          CARGO_NET_OFFLINE=false cargo fetch --locked
           work="$RUNNER_TEMP/eg52-transport"
           mkdir "$work"
           for module in raw-jdbc spring-batch; do
@@ -90,20 +93,26 @@ jobs:
             cargo -V
             sccache --version
             sha256sum "$(command -v sccache)" | awk '{print $1}'
-            printf '%s\n' "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$ORACLE_KEY"
+            printf '%s\n' "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$CARGO_NET_OFFLINE" "$ORACLE_KEY"
             grep '^VERSION_ID=' /etc/os-release
             sha256sum Cargo.lock
             find benchmark/java -type f -path '*/target/*' -name '*.jar' -print0 |
               sort -z | xargs -0 -r sha256sum
           } > "$work/inputs"
-      - name: Compile and package one ephemeral seed
+      - name: Prime the unchanged full contract and package one ephemeral seed
         run: |
           set -euo pipefail
           test ! -e target
           work="$RUNNER_TEMP/eg52-transport"
           export SCCACHE_DIR="$work/compiler"
-          /usr/bin/time -f 'SEED_COMPILE_SECONDS=%e' env RUSTC_WRAPPER=sccache \
-            cargo test --offline --locked --workspace --no-run
+          if /usr/bin/time -f 'SEED_FULL_CONTRACT_SECONDS=%e' -o "$work/seed.elapsed" \
+              env RUSTC_WRAPPER=sccache ./ci/validate ci >"$work/seed.log" 2>&1; then
+            cat "$work/seed.elapsed"
+          else
+            rc=$?
+            tail -n 120 "$work/seed.log"
+            exit "$rc"
+          fi
           sccache --stop-server
           mkdir "$work/archive"
           /usr/bin/time -f 'SEED_PACK_SECONDS=%e' tar --zstd -cf "$work/archive/cache.tar.zst" -C "$work" compiler
@@ -134,6 +143,8 @@ jobs:
     timeout-minutes: 15
     env:
       CARGO_INCREMENTAL: '0'
+      CARGO_NET_OFFLINE: 'true'
+      WORKLOAD_CACHE_HIT: 'true'
       SCCACHE_CACHE_SIZE: 768M
       WORKLOAD_CI_TIER: full
       JAVA_LTS_MAJOR: ${{ needs.java.outputs.major }}
@@ -145,13 +156,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
 
       - name: Verify isolated workflow identity and prepare tooling
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-transport
-          base="$(git rev-parse HEAD^)"
+          test "$(git rev-parse HEAD^)" = 3713acd5c18665a23517579283e2cb1eb6da3803
+          base="$(git rev-parse HEAD^^)"
           test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
           test "$(git diff --name-only "$base" HEAD -- :/)" = .github/workflows/exp-eg52-postgres-transport.yml
           test "$(uname -m)" = aarch64
@@ -193,7 +205,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$ORACLE_HIT" = true
-          cargo fetch --locked
+          CARGO_NET_OFFLINE=false cargo fetch --locked
           work="$RUNNER_TEMP/eg52-transport"
           mkdir "$work"
           for module in raw-jdbc spring-batch; do
@@ -205,7 +217,7 @@ jobs:
             cargo -V
             sccache --version
             sha256sum "$(command -v sccache)" | awk '{print $1}'
-            printf '%s\n' "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$ORACLE_KEY"
+            printf '%s\n' "$RUSTFLAGS" "$CARGO_INCREMENTAL" "$CARGO_NET_OFFLINE" "$ORACLE_KEY"
             grep '^VERSION_ID=' /etc/os-release
             sha256sum Cargo.lock
             find benchmark/java -type f -path '*/target/*' -name '*.jar' -print0 |
@@ -238,13 +250,19 @@ jobs:
           set -euo pipefail
           test ! -e target
           work="$RUNNER_TEMP/eg52-transport"
-          export CARGO_NET_OFFLINE=true WORKLOAD_CACHE_HIT=true
           unset RUSTC_WRAPPER SCCACHE_LOCAL_RW_MODE
           if [[ "$ARM" == seeded ]]; then
             export SCCACHE_DIR="$work/compiler" RUSTC_WRAPPER=sccache SCCACHE_LOCAL_RW_MODE=READ_ONLY
             sccache --zero-stats
           fi
-          /usr/bin/time -f 'FULL_CONTRACT_SECONDS=%e' ./ci/validate ci 2>&1 | tee "$work/full.log"
+          if /usr/bin/time -f 'FULL_CONTRACT_SECONDS=%e' -o "$work/full.elapsed" \
+              ./ci/validate ci >"$work/full.log" 2>&1; then
+            cat "$work/full.elapsed"
+          else
+            rc=$?
+            tail -n 120 "$work/full.log"
+            exit "$rc"
+          fi
           grep -E '^(test result:|Ran [0-9]+ tests? in |Tests run:)' "$work/full.log" |
             sed -E 's/in [0-9.]+s?$/in TIME/;s/Time elapsed: [0-9.]+ s/Time elapsed: TIME/' |
             LC_ALL=C sort > "$work/outcomes"
