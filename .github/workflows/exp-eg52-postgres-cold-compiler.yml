@@ -1,0 +1,134 @@
+name: EG52 PostgreSQL cold compiler probe
+
+on:
+  push:
+    branches: [exp/eg52-postgres-cold-compiler]
+    paths: ['.github/workflows/exp-eg52-postgres-cold-compiler.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    uses: ./.github/workflows/java-lts.yml
+    permissions: {}
+
+  compile-probe:
+    needs: java
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: '0'
+      SCCACHE_CACHE_SIZE: 768M
+      WORKLOAD_CI_TIER: full
+    defaults:
+      run:
+        shell: bash
+        working-directory: postgres-postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify isolated workflow identity and prepare tooling
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-cold-compiler
+          test "$(git rev-parse HEAD^)" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/exp-eg52-postgres-cold-compiler.yml
+          test "$(uname -m)" = aarch64
+          ./ci/prepare
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: ${{ needs.java.outputs.major }}
+          check-latest: true
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457
+        with:
+          tool: sccache
+          checksum: true
+          fallback: none
+
+      - name: Derive current canonical Java oracle key
+        id: oracle
+        run: ./ci/cache-inputs
+
+      - name: Restore exact existing protected-main Java oracle without writing
+        id: java-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: ${{ steps.oracle.outputs.key }}
+          path: ${{ steps.oracle.outputs.paths }}
+          fail-on-cache-miss: true
+
+      - name: Compare cold-target test compilation at identical source
+        env:
+          ORACLE_CACHE_HIT: ${{ steps.java-restore.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$ORACLE_CACHE_HIT" = true
+          unset RUSTC_WRAPPER SCCACHE_LOCAL_RW_MODE
+          rustc -Vv
+          cargo -V
+          sccache --version
+          printf 'RUSTFLAGS=%s\n' "$RUSTFLAGS"
+          sha256sum Cargo.lock
+          oracle_inventory() {
+            local module
+            for module in raw-jdbc spring-batch; do
+              compgen -G "benchmark/java/$module/target/*.jar" >/dev/null
+              find "benchmark/java/$module/target" -type f -name '*.jar' -print0
+            done | sort -z | xargs -0 -r sha256sum
+          }
+          scratch="$(mktemp -d "$RUNNER_TEMP/eg52-compile.XXXXXX")"
+          trap 'sccache --stop-server >/dev/null 2>&1 || true; rm -rf -- "$scratch"' EXIT
+          oracle_inventory > "$scratch/oracle-before"
+          test -s "$scratch/oracle-before"
+          # One common dependency fetch. All measured commands are locked/offline.
+          cargo fetch --locked
+          export CARGO_TARGET_DIR="$scratch/target" SCCACHE_DIR="$scratch/compiler"
+          logs="$scratch/logs"
+          mkdir "$logs"
+          measure() {
+            local name="$1"
+            shift
+            test ! -e "$CARGO_TARGET_DIR"
+            /usr/bin/time -f '%e' -o "$logs/$name.elapsed" \
+              "$@" cargo test --offline --locked --workspace --no-run --message-format=json \
+              >"$logs/$name.json"
+            printf '%s seconds (compile-only): %s\n' "$name" "$(cat "$logs/$name.elapsed")"
+            jq -s -e 'map(select(.reason == "build-finished")) == [{"reason":"build-finished","success":true}]' "$logs/$name.json" >/dev/null
+            jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .executable != null) |
+              [.package_id, (.target.kind | join(",")), .target.name, .executable] | @tsv' "$logs/$name.json" |
+              LC_ALL=C sort -u > "$logs/$name.targets"
+            test -s "$logs/$name.targets"
+            rm -rf -- "$CARGO_TARGET_DIR"
+          }
+
+          # Fixed C→producer→R ordering, one runner. Same-source ceiling, not a
+          # production topology, test execution, warm-target or causal claim.
+          measure cold_no_compiler_cache env
+          measure ephemeral_seed env RUSTC_WRAPPER=sccache
+          sccache --stop-server
+          du -sk "$SCCACHE_DIR"
+          export SCCACHE_LOCAL_RW_MODE=READ_ONLY
+          sccache --zero-stats
+          measure cold_with_read_only_compiler_cache env RUSTC_WRAPPER=sccache
+          sccache --show-stats --stats-format=json | tee "$logs/read-only.json"
+          jq -e '(.cache_hits.counts.Rust // 0) > 0 and
+            (.cache_writes // 0) == 0 and
+            (.cache_read_errors // 0) == 0 and
+            (.cache_write_errors // 0) == 0' "$logs/read-only.json"
+          cmp "$logs/cold_no_compiler_cache.targets" "$logs/ephemeral_seed.targets"
+          cmp "$logs/cold_no_compiler_cache.targets" "$logs/cold_with_read_only_compiler_cache.targets"
+          printf 'identical test executable targets: %s\n' "$(wc -l <"$logs/cold_no_compiler_cache.targets")"
+          oracle_inventory > "$scratch/oracle-after"
+          cmp "$scratch/oracle-before" "$scratch/oracle-after"
+          git diff --exit-code -- Cargo.lock Cargo.toml
