@@ -3,7 +3,9 @@ name: EG52 PostgreSQL isolated transport comparison
 on:
   push:
     branches: [exp/eg52-postgres-transport]
-    paths: ['.github/workflows/exp-eg52-postgres-transport.yml']
+    paths:
+      - .github/workflows/exp-eg52-postgres-transport.yml
+      - postgres-postgres/tests/source_stability.rs
 
 permissions:
   contents: read
@@ -32,16 +34,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
 
       - name: Verify isolated workflow identity and prepare tooling
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-transport
-          test "$(git rev-parse HEAD^)" = 3713acd5c18665a23517579283e2cb1eb6da3803
-          base="$(git rev-parse HEAD^^)"
+          prior="$(git rev-parse HEAD^)"
+          test "$prior" = 54d0025d4d97f1d62ee85dcbb6dc78585adc9964
+          test "$(git rev-parse HEAD^^)" = 3713acd5c18665a23517579283e2cb1eb6da3803
+          base="$(git rev-parse HEAD^^^)"
           test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
-          test "$(git diff --name-only "$base" HEAD -- :/)" = .github/workflows/exp-eg52-postgres-transport.yml
+          expected="$(printf '%s\n' .github/workflows/exp-eg52-postgres-transport.yml postgres-postgres/tests/source_stability.rs)"
+          test "$(git diff --name-only "$base" HEAD -- :/)" = "$expected"
+          test "$(git diff --name-only "$prior" HEAD -- :/)" = "$expected"
+          test "$(git rev-parse HEAD:postgres-postgres/tests/source_stability.rs)" = 91283d5fab2bd492587c71825f18319b12cba41b
           test "$(uname -m)" = aarch64
           ./ci/prepare
 
@@ -53,7 +60,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           components: rustfmt, clippy
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457
@@ -88,7 +95,10 @@ jobs:
             compgen -G "benchmark/java/$module/target/*.jar" >/dev/null
           done
           {
-            git rev-parse HEAD^
+            git rev-parse HEAD
+            printf '%s\n' "${ImageOS:?}" "${ImageVersion:?}" "$(uname -m)"
+            mold --version
+            gcc --version
             rustc -Vv
             cargo -V
             sccache --version
@@ -99,6 +109,7 @@ jobs:
             find benchmark/java -type f -path '*/target/*' -name '*.jar' -print0 |
               sort -z | xargs -0 -r sha256sum
           } > "$work/inputs"
+          printf "INPUT_FINGERPRINT="; sha256sum "$work/inputs" | cut -d " " -f1
       - name: Prime the unchanged full contract and package one ephemeral seed
         run: |
           set -euo pipefail
@@ -156,16 +167,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
 
       - name: Verify isolated workflow identity and prepare tooling
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/exp/eg52-postgres-transport
-          test "$(git rev-parse HEAD^)" = 3713acd5c18665a23517579283e2cb1eb6da3803
-          base="$(git rev-parse HEAD^^)"
+          prior="$(git rev-parse HEAD^)"
+          test "$prior" = 54d0025d4d97f1d62ee85dcbb6dc78585adc9964
+          test "$(git rev-parse HEAD^^)" = 3713acd5c18665a23517579283e2cb1eb6da3803
+          base="$(git rev-parse HEAD^^^)"
           test "$base" = 8acd1c4a9b158c435e731f14e2bb83885f3f6162
-          test "$(git diff --name-only "$base" HEAD -- :/)" = .github/workflows/exp-eg52-postgres-transport.yml
+          expected="$(printf '%s\n' .github/workflows/exp-eg52-postgres-transport.yml postgres-postgres/tests/source_stability.rs)"
+          test "$(git diff --name-only "$base" HEAD -- :/)" = "$expected"
+          test "$(git diff --name-only "$prior" HEAD -- :/)" = "$expected"
+          test "$(git rev-parse HEAD:postgres-postgres/tests/source_stability.rs)" = 91283d5fab2bd492587c71825f18319b12cba41b
           test "$(uname -m)" = aarch64
           ./ci/prepare
 
@@ -177,7 +193,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           components: rustfmt, clippy
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457
@@ -212,7 +228,10 @@ jobs:
             compgen -G "benchmark/java/$module/target/*.jar" >/dev/null
           done
           {
-            git rev-parse HEAD^
+            git rev-parse HEAD
+            printf '%s\n' "${ImageOS:?}" "${ImageVersion:?}" "$(uname -m)"
+            mold --version
+            gcc --version
             rustc -Vv
             cargo -V
             sccache --version
@@ -223,6 +242,7 @@ jobs:
             find benchmark/java -type f -path '*/target/*' -name '*.jar' -print0 |
               sort -z | xargs -0 -r sha256sum
           } > "$work/inputs"
+          printf "INPUT_FINGERPRINT="; sha256sum "$work/inputs" | cut -d " " -f1
       - name: Start transfer-inclusive timing
         if: matrix.arm == 'seeded'
         run: python3 -c 'import time; print(time.monotonic_ns())' > "$RUNNER_TEMP/eg52-transport/start"
@@ -268,9 +288,14 @@ jobs:
             LC_ALL=C sort > "$work/outcomes"
           test -s "$work/outcomes"
           cat "$work/outcomes"
-          sha256sum "$work/outcomes"
+          grep -E '^test a_concurrent_write_is_blocked_while_a_.*holds_the_source_stability_guard \.*' "$work/full.log" | head -2 || true
+          printf "OUTCOME_FINGERPRINT="; sha256sum "$work/outcomes" | cut -d " " -f1
           grep -E '  benchmark/java/' "$work/inputs" | sha256sum -c -
           test -z "$(docker compose ps -q)"
+          image="$(docker compose config --images)"
+          test -n "$image"
+          printf 'POSTGRES_IMAGE='
+          docker image inspect --format '{{index .RepoDigests 0}}' "$image"
           git diff --exit-code -- Cargo.toml Cargo.lock
           if [[ "$ARM" == seeded ]]; then
             sccache --show-stats --stats-format=json | tee "$work/read-only.json"
@@ -278,5 +303,11 @@ jobs:
               .stats.cache_hits.counts.Rust > 0 and .stats.cache_writes == 0 and
               .stats.cache_read_errors == 0 and
               .stats.cache_write_errors == ([.stats.cache_misses.counts[]] | add // 0)' "$work/read-only.json"
-            sccache --stop-server
           fi
+          # Read the same compiled suite's test inventory after timing.
+          cargo test --offline --locked --workspace -- --list >"$work/test-list" 2>"$work/test-list.stderr"
+          awk '/: test$/{print}' "$work/test-list" | LC_ALL=C sort >"$work/named-tests"
+          test -s "$work/named-tests"
+          printf 'NAMED_TESTS='; wc -l <"$work/named-tests"
+          printf 'NAMED_TEST_FINGERPRINT='; sha256sum "$work/named-tests" | cut -d " " -f1
+          if [[ "$ARM" == seeded ]]; then sccache --stop-server; fi
