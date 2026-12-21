@@ -101,9 +101,11 @@ install_shell_asset() {
   mv -f "$destination_tmp" "$destination_path"
 }
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 deployment_base="$server_root/workloads/oxide-batch-workloads/postgres-postgres"
-release_dir="$deployment_base/releases/$repo_sha"
+releases_root="$deployment_base/releases"
+release_dir="$releases_root/$repo_sha"
+current="$deployment_base/current"
 config_root="$server_root/config/oxide-batch-workloads/postgres-postgres-endurance"
 evidence_root="$server_root/evidence/oxide-batch-workloads"
 log_root="$server_root/logs/oxide-batch-workloads/postgres-postgres-endurance"
@@ -112,32 +114,46 @@ service_name="oxide-batch-postgres-endurance"
 service_link="$service_root/$service_name"
 disk_guard="$server_root/scripts/disk-guard.sh"
 
-mkdir -p \
-  "$release_dir/bin" \
-  "$release_dir/etc" \
-  "$release_dir/service/log" \
-  "$config_root" \
-  "$evidence_root" \
-  "$log_root" \
-  "$state_root" \
-  "$service_root"
+python3 -c 'import hashlib, sys, tomllib; sys.exit(0 if sys.version_info >= (3, 11) and callable(hashlib.file_digest) else 1)' \
+  >/dev/null 2>&1 || { echo "Python 3.11+ is required for lockfile validation" >&2; exit 69; }
+command -v git >/dev/null 2>&1 || { echo "Git is required for exact source validation" >&2; exit 69; }
+metadata="$script_dir/install-metadata.py"
 
-install -m 0755 "$workload_bin" "$release_dir/bin/postgres-postgres"
-install -m 0755 "$controller_bin" "$release_dir/bin/postgres-postgres-endurancectl"
-install_shell_asset "$script_dir/bin/device-control" "$release_dir/bin/device-control"
-install_shell_asset "$script_dir/bin/pre-iteration-guard" "$release_dir/bin/pre-iteration-guard"
-install_shell_asset "$script_dir/service/run" "$release_dir/service/run"
-install_shell_asset "$script_dir/service/log/run" "$release_dir/service/log/run"
-: > "$release_dir/service/down"
+mkdir -p "$releases_root"
+lock="$deployment_base/.install.lock"
+if ! mkdir "$lock" 2>/dev/null; then
+  echo "installation already locked; inspect $lock before doing anything" >&2
+  exit 69
+fi
+stage=""
+cleanup() {
+  if [ -n "$stage" ]; then
+    rm -rf -- "$stage"
+  fi
+  rmdir -- "$lock"
+}
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+pending="$deployment_base/.publish-pending"
+if [ -e "$pending" ] || [ -L "$pending" ]; then
+  echo "previous publication incomplete; inspect $pending and both pointers before retrying" >&2
+  exit 69
+fi
+stage=$(mktemp -d "$releases_root/.stage.XXXXXX")
+mkdir -p "$stage/bin" "$stage/etc" "$stage/service/log"
 
-install -m 0644 "$script_dir/svlogd.config" "$log_root/config"
+install -m 0755 "$workload_bin" "$stage/bin/postgres-postgres"
+install -m 0755 "$controller_bin" "$stage/bin/postgres-postgres-endurancectl"
+install_shell_asset "$script_dir/bin/device-control" "$stage/bin/device-control"
+install_shell_asset "$script_dir/bin/pre-iteration-guard" "$stage/bin/pre-iteration-guard"
+install_shell_asset "$script_dir/service/run" "$stage/service/run"
+install_shell_asset "$script_dir/service/log/run" "$stage/service/log/run"
+install -m 0644 /dev/null "$stage/service/down"
+install -m 0644 /dev/null "$stage/etc/cutover-lock-v1"
 
 campaign_config="$config_root/campaign.env"
-if [ ! -e "$campaign_config" ]; then
-  install -m 0600 "$script_dir/campaign.env.example" "$campaign_config"
-fi
 
-cat > "$release_dir/etc/runtime.env.tmp" <<EOF
+cat > "$stage/etc/runtime.env" <<EOF
 OXIDE_SERVER_ROOT='$server_root'
 OXIDE_DEPLOYMENT_BASE='$deployment_base'
 OXIDE_CONFIG_ROOT='$config_root'
@@ -148,36 +164,64 @@ OXIDE_SERVICE_ROOT='$service_root'
 OXIDE_SERVICE_NAME='$service_name'
 OXIDE_DISK_GUARD='$disk_guard'
 EOF
-chmod 0600 "$release_dir/etc/runtime.env.tmp"
-mv -f "$release_dir/etc/runtime.env.tmp" "$release_dir/etc/runtime.env"
+chmod 0600 "$stage/etc/runtime.env"
+python3 "$metadata" receipt "$script_dir" "$repo_sha" "$stage" "$shell_bin"
+chmod 0644 "$stage/deployment.json"
 
-workload_sha256=$(sha256sum "$release_dir/bin/postgres-postgres" | awk '{print $1}')
-controller_sha256=$(sha256sum "$release_dir/bin/postgres-postgres-endurancectl" | awk '{print $1}')
-installed_at_epoch=$(date +%s)
+if [ -e "$release_dir" ] || [ -L "$release_dir" ]; then
+  python3 "$metadata" same-release "$release_dir" "$stage"
+  printf 'deployment_unchanged=%s\n' "$release_dir"
+  exit 0
+fi
 
-cat > "$release_dir/deployment.json.tmp" <<EOF
-{
-  "schema": "oxide-batch-workloads.s10-deployment",
-  "schema_version": 1,
-  "repository_sha": "$repo_sha",
-  "oxide_batch_version": "0.7.0",
-  "oxide_batch_features": ["postgres"],
-  "workload_binary": "bin/postgres-postgres",
-  "workload_sha256": "$workload_sha256",
-  "controller_binary": "bin/postgres-postgres-endurancectl",
-  "controller_sha256": "$controller_sha256",
-  "shell_binary": "$shell_bin",
-  "installed_at_unix_seconds_utc": $installed_at_epoch
+require_inactive() {
+  if [ -e "$state_root/controller.pid" ] || [ -L "$state_root/controller.pid" ]; then
+    echo "controller PID marker exists; refusing to switch releases" >&2
+    exit 69
+  fi
+  if [ -e "$current" ] || [ -L "$current" ] || [ -e "$service_link" ] || [ -L "$service_link" ]; then
+    if ! { [ -L "$current" ] && [ -d "$current/service" ] && [ -L "$service_link" ] &&
+           [ -d "$service_link" ] &&
+           [ "$(CDPATH='' cd -- "$current/service" && pwd -P)" = "$(CDPATH='' cd -- "$service_link" && pwd -P)" ] &&
+           status=$(LC_ALL=C sv status "$service_link" 2>&1); }; then
+      echo "current deployment and runit service are not both verified; refusing to switch" >&2
+      exit 69
+    fi
+    if [ ! -f "$current/etc/cutover-lock-v1" ]; then
+      echo "the previous controller does not share the cutover lock; quiesce and unregister it before migration" >&2
+      exit 69
+    fi
+    # The status may append the log service after a semicolon. Only the
+    # controller's state and intent determine whether it is safe to switch.
+    case "${status%%;*}" in
+      down:*"want up"*) echo "runit has a pending controller start; refusing to switch" >&2; exit 69 ;;
+      down:*) ;;
+      *) echo "runit service is not confirmed down; refusing to switch" >&2; exit 69 ;;
+    esac
+  fi
 }
-EOF
-chmod 0644 "$release_dir/deployment.json.tmp"
-mv -f "$release_dir/deployment.json.tmp" "$release_dir/deployment.json"
 
-ln -sfn "$release_dir" "$deployment_base/current"
-ln -sfn "$release_dir/service" "$service_link"
+require_inactive
+mkdir -p "$config_root" "$evidence_root" "$log_root" "$state_root" "$service_root"
+if [ ! -e "$log_root/config" ]; then
+  install -m 0644 "$script_dir/svlogd.config" "$log_root/config"
+fi
+if [ ! -e "$campaign_config" ]; then
+  install -m 0600 "$script_dir/campaign.env.example" "$campaign_config"
+fi
+
+require_inactive
+chmod 0755 "$stage"
+# A release can become visible before both pointers are published. Keep this
+# record on failure so a retry cannot falsely report a successful no-op.
+(umask 077; set -C; printf '%s\n' "$repo_sha" > "$pending")
+mv -- "$stage" "$release_dir"
+stage=""
+python3 "$metadata" publish-links "$release_dir" "$current" "$service_link"
+rm -- "$pending"
 
 printf 'installed_release=%s\n' "$release_dir"
-printf 'current=%s\n' "$deployment_base/current"
+printf 'current=%s\n' "$current"
 printf 'service=%s\n' "$service_link"
 printf 'campaign_config=%s\n' "$campaign_config"
 printf 'evidence_root=%s\n' "$evidence_root"
