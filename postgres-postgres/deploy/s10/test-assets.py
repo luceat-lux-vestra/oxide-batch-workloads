@@ -6,11 +6,14 @@ from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import tomllib
 
 ASSET_ROOT = Path(__file__).resolve().parent
 WORKLOAD_ROOT = ASSET_ROOT.parent.parent
 INSTALL = ASSET_ROOT / "install.sh"
-REPO_SHA = "0123456789abcdef0123456789abcdef01234567"
+REPO_SHA = subprocess.check_output(
+    ["git", "-C", WORKLOAD_ROOT, "rev-parse", "HEAD"], text=True
+).strip()
 SYSTEM_SH = shutil.which("sh")
 if SYSTEM_SH is None:
     raise RuntimeError("repository-side S10 asset tests require sh on PATH")
@@ -127,7 +130,7 @@ def test_static_contract() -> None:
 
 def test_install_guard_lifecycle_and_controller_propagation() -> None:
     with tempfile.TemporaryDirectory(prefix="oxide-s10-deploy-") as temp:
-        root = Path(temp)
+        root = Path(temp).resolve()
         server_root = root / "server"
         service_root = root / "services"
         fake_bin = root / "fake"
@@ -214,7 +217,15 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
         manifest = json.loads((release / "deployment.json").read_text(encoding="utf-8"))
         assert manifest["schema"] == "oxide-batch-workloads.s10-deployment"
         assert manifest["repository_sha"] == REPO_SHA
-        assert manifest["oxide_batch_version"] == "0.7.0"
+        locked = next(
+            entry for entry in tomllib.loads((WORKLOAD_ROOT / "Cargo.lock").read_text())["package"]
+            if entry["name"] == "oxide-batch"
+        )
+        assert manifest["schema_version"] == 2
+        assert manifest["oxide_batch_version"] == locked["version"]
+        assert manifest["oxide_batch_registry_source"] == locked["source"]
+        assert manifest["binary_provenance"] == "operator-supplied; build not attested"
+        assert len(manifest["cargo_lock_sha256"]) == 64
         assert manifest["oxide_batch_features"] == ["postgres"]
         assert manifest["shell_binary"] == SYSTEM_SH
         assert len(manifest["workload_sha256"]) == 64
@@ -341,7 +352,118 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
         (state_root / "controller.pid").unlink()
 
 
+def test_immutable_release_and_guarded_activation() -> None:
+    with tempfile.TemporaryDirectory(prefix="oxide-s10-immutable-") as temp:
+        root = Path(temp).resolve()
+        fixture = root / "source"
+        workload_folder = fixture / WORKLOAD_ROOT.name
+        deploy = workload_folder / "deploy" / "s10"
+        shutil.copytree(ASSET_ROOT, deploy)
+        for name in ("Cargo.toml", "Cargo.lock"):
+            shutil.copy2(WORKLOAD_ROOT / name, workload_folder / name)
+        validator = Path(".github/scripts/validate-oxidebatch-provenance.py")
+        (fixture / validator).parent.mkdir(parents=True)
+        shutil.copy2(WORKLOAD_ROOT.parent / validator, fixture / validator)
+
+        def git(*args):
+            return run(["git", "-C", fixture, *args]).stdout.strip()
+
+        def revision(message):
+            git("add", ".")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                "-c", "commit.gpgsign=false", "commit", "-qm", message)
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q")
+        first = revision("Initial fixture")
+        server = root / "server"
+        services = root / "services"
+        fake = root / "fake"
+        binary, controller, sv = (fake / entry for entry in ("workload", "controller", "sv"))
+        for file in (binary, controller):
+            write_executable(file, f"#!{SYSTEM_SH}\nexit 0\n")
+        write_executable(
+            sv,
+            f"#!{SYSTEM_SH}\n"
+            'test "$1" = status || exit 66\n'
+            'test "${FAKE_SV_MODE:-}" != unknown || exit 1\n'
+            'if test "${FAKE_SV_MODE:-}" = pending; then printf "down: fixture, want up; run: log\n"; exit 0; fi\n'
+            'printf "%s: fixture; run: log\n" "${FAKE_SV_MODE:-down}"\n',
+        )
+        base_env = os.environ.copy()
+        base_env["PATH"] = str(fake) + os.pathsep + base_env["PATH"]
+
+        def install(commit, expected=0, mode="down"):
+            return run(
+                [SYSTEM_SH, deploy / "install.sh", "--repo-sha", commit,
+                 "--workload-bin", binary, "--controller-bin", controller,
+                 "--server-root", server, "--service-root", services, "--shell-bin", SYSTEM_SH],
+                env={**base_env, "FAKE_SV_MODE": mode},
+                expected=expected,
+            )
+
+        install(first)
+        base = server / "workloads" / "oxide-batch-workloads" / "postgres-postgres"
+        old = base / "releases" / first
+        current = base / "current"
+        service = services / "oxide-batch-postgres-endurance"
+        config = (server / "config" / "oxide-batch-workloads" /
+                  "postgres-postgres-endurance" / "campaign.env")
+        config.write_text("# operator setting\n")
+        manifest = old / "deployment.json"
+        original_manifest = manifest.read_bytes()
+        original_time = manifest.stat().st_mtime_ns
+        original_workload = (old / "bin" / "postgres-postgres").read_bytes()
+
+        assert "deployment_unchanged=" in install(first, mode="run").stdout
+        assert manifest.stat().st_mtime_ns == original_time
+        assert config.read_text() == "# operator setting\n"
+
+        write_executable(binary, f"#!{SYSTEM_SH}\nexit 42\n")
+        assert "different" in install(first, expected=1).stderr
+        assert manifest.read_bytes() == original_manifest
+        assert (old / "bin" / "postgres-postgres").read_bytes() == original_workload
+        assert current.resolve() == old and service.resolve() == old / "service"
+
+        binary.write_bytes(original_workload)
+        legacy = json.loads(original_manifest)
+        legacy["schema_version"] = 1
+        manifest.write_text(json.dumps(legacy))
+        assert "legacy deployment record" in install(first, expected=1).stderr
+        assert json.loads(manifest.read_text())["schema_version"] == 1
+        manifest.write_bytes(original_manifest)
+
+        (base / ".install.lock").mkdir()
+        assert "already locked" in install(first, expected=69).stderr
+        assert (base / ".install.lock").is_dir()
+        (base / ".install.lock").rmdir()
+        assert "does not match" in install("f" * 40, expected=1).stderr
+        (workload_folder / "Cargo.toml").write_text("dirty")
+        assert "must be clean" in install(first, expected=1).stderr
+        git("checkout", "--", f"{WORKLOAD_ROOT.name}/Cargo.toml")
+        (fixture / "build-note").write_text("next locked revision\n")
+        second = revision("Next fixture")
+        target = base / "releases" / second
+        marker = server / "data" / "oxide-batch-workloads" / "postgres-postgres-endurance" / "controller.pid"
+        marker.write_text("999999999\n")
+        assert "PID marker exists" in install(second, expected=69).stderr
+        marker.unlink()
+        assert "not confirmed down" in install(second, expected=69, mode="run").stderr
+        assert "pending controller start" in install(second, expected=69, mode="pending").stderr
+        assert "not both verified" in install(second, expected=69, mode="unknown").stderr
+        assert current.resolve() == old and service.resolve() == old / "service"
+        assert not target.exists()
+
+        install(second)
+        assert current.resolve() == target and service.resolve() == target / "service"
+        assert manifest.read_bytes() == original_manifest
+        assert config.read_text() == "# operator setting\n"
+        assert not list((base / "releases").glob(".stage.*"))
+        assert not (base / ".install.lock").exists()
+
+
 if __name__ == "__main__":
     test_static_contract()
     test_install_guard_lifecycle_and_controller_propagation()
+    test_immutable_release_and_guarded_activation()
     print("S10 deployment asset contract: PASS")

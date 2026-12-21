@@ -33,18 +33,22 @@ or increment logical sequences.
 
 ## Exact validation subject
 
-Every deployment manifest records:
-
-```text
-oxide-batch = { version = "=0.7.0", features = ["postgres"] }
-```
-
-`install.sh` also records the selected repository SHA plus SHA-256 digests of the workload and
-controller binaries. No path/git/unpublished OxideBatch substitution belongs in this deployment.
+The installer requires the checked-out Git revision and clean workload sources.
+It checks the exact published OxideBatch dependency against the Cargo manifest
+and lockfile using the repository's provenance validator, then records that
+declaration, the lockfile SHA-256, and the two supplied executable SHA-256s in
+deployment record v2. This binds the installed bytes and the checked source
+declaration in one record; it does **not** attest that those supplied binaries
+were compiled from that source. Build the two binaries together from the
+verified checkout using the locked build, and keep that build evidence for a
+campaign. No path/git/unpublished framework substitution is allowed.
 
 ## Build and install
 
-Build the exact selected repository revision for the device, then invoke:
+Python 3.11+ and Git must be available at installation time; the deployed service
+does not need them. Build the exact selected repository revision for the device
+with `cargo build --locked --release --bin postgres-postgres --bin
+postgres-postgres-endurancectl` in the workload directory, then invoke:
 
 ```sh
 sh ./deploy/s10/install.sh \
@@ -66,9 +70,20 @@ On Termux, invoke the installer through `sh` rather than relying on the source c
 The selected shell path is recorded in `deployment.json` as `shell_binary` for deployment
 provenance.
 
-Installation does not migrate, reset, seed, start, or resume a campaign. It only installs runtime
-assets, preserves an existing `campaign.env`, registers the one-shot runit service, and prepares
-bounded raw logging.
+Installation stages the complete release before publishing it and changes each
+pointer with a same-filesystem rename. Never redeploy concurrently with manual
+controller start or management. When a prior deployment exists, replacement
+requires matching current/service pointers, runit reporting the controller
+down, and no controller PID marker; nothing automatically stops a running
+service or clears a marker. Refusal leaves the previous release and pointers
+in place. Identical reinstall of the same revision is a no-op, even while
+running, and does not reactivate an older release. Changed files or a legacy
+deployment record at the same revision are refused, not rewritten; deploy a
+new revision instead. Inspect an interrupted install's lock and pointers before
+retrying; do not delete a lock while an installer may still own it.
+
+Installation does not migrate, reset, seed, start, or resume a campaign. It
+preserves existing `campaign.env` and log-rotation configuration.
 
 Before a later device-smoke checkpoint, edit:
 
