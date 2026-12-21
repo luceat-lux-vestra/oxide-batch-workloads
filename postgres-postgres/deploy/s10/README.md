@@ -12,6 +12,7 @@ Source checkout and runtime state stay separate:
 ~/server/workloads/oxide-batch-workloads/postgres-postgres/
   releases/<repository-sha>/                           # immutable deployed release
   current -> releases/<repository-sha>
+  .install.lock                                      # exclusive install/start handoff lock
   .publish-pending                                    # revision awaiting both pointers (when present)
 ~/server/config/oxide-batch-workloads/postgres-postgres-endurance/
   campaign.env                                         # operator-owned runtime configuration
@@ -35,8 +36,9 @@ or increment logical sequences.
 ## Exact validation subject
 
 The installer requires the checked-out Git revision and clean workload sources.
-It checks the exact published OxideBatch dependency against the Cargo manifest
-and lockfile using the repository's provenance validator, then records that
+It checks the exact published OxideBatch pin and `postgres` feature against
+[`Cargo.toml`](../../Cargo.toml) and [`Cargo.lock`](../../Cargo.lock) using the
+repository's provenance validator, then records that
 declaration, the lockfile SHA-256, and the two supplied executable SHA-256s in
 deployment record v2. This binds the installed bytes and the checked source
 declaration in one record; it does **not** attest that those supplied binaries
@@ -74,8 +76,8 @@ provenance.
 Installation stages the complete release before publishing it and changes each
 pointer with a same-filesystem rename. Never redeploy concurrently with manual
 controller start or management. When a prior deployment exists, replacement
-requires matching current/service pointers, runit reporting the controller
-down, and no controller PID marker; nothing automatically stops a running
+requires matching current/service pointers, a controller with the same
+cutover-lock protocol, runit reporting the controller down, and no PID marker; nothing automatically stops a running
 service or clears a marker. Refusal before publication leaves the previous
 release and pointers in place. Identical reinstall after a completed
 publication is a no-op, even while running, and does not reactivate an older
@@ -89,7 +91,25 @@ After an interrupted publication, verify no installer is running and inspect
 the marker, the candidate record, and both pointers before any manual recovery.
 Do not simply delete the marker and retry an inactive candidate: an identical
 historical release is not automatically activated. The two pointer changes
-are not a single atomic operation.
+are not a single atomic operation. An abrupt process exit can also leave
+`.install.lock`. Before clearing a stale lock, verify neither an installer nor
+a campaign launch is still running and the runit controller remains down.
+If you cannot verify this, leave the lock in place.
+
+The service's campaign entry point takes the same exclusive lock as the
+installer, rechecks both pointers, and records its controller PID before
+releasing the lock. If publication wins the lock, an old campaign request is
+refused; if startup wins, the PID prevents publication. A successful `sv once`
+only acknowledges a request. Check controller status and campaign evidence
+to confirm execution.
+
+An already-installed controller that has no cutover-lock marker cannot
+participate. For the one-time migration, stop it, verify its controller and
+runit supervision have exited, prevent any other operator or scheduled launcher
+from starting it, and unregister both old pointers before installing. Keep
+the old release directory, configuration, data, and evidence. The installer
+does not stop or unregister that deployment for you. Do not bypass the
+campaign entry point by running a controller binary directly during cutover.
 
 Installation does not migrate, reset, seed, start, or resume a campaign. It
 preserves existing `campaign.env` and log-rotation configuration.

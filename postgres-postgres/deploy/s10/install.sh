@@ -148,7 +148,8 @@ install_shell_asset "$script_dir/bin/device-control" "$stage/bin/device-control"
 install_shell_asset "$script_dir/bin/pre-iteration-guard" "$stage/bin/pre-iteration-guard"
 install_shell_asset "$script_dir/service/run" "$stage/service/run"
 install_shell_asset "$script_dir/service/log/run" "$stage/service/log/run"
-: > "$stage/service/down"
+install -m 0644 /dev/null "$stage/service/down"
+install -m 0644 /dev/null "$stage/etc/cutover-lock-v1"
 
 campaign_config="$config_root/campaign.env"
 
@@ -184,6 +185,10 @@ require_inactive() {
            [ "$(CDPATH='' cd -- "$current/service" && pwd -P)" = "$(CDPATH='' cd -- "$service_link" && pwd -P)" ] &&
            status=$(LC_ALL=C sv status "$service_link" 2>&1); }; then
       echo "current deployment and runit service are not both verified; refusing to switch" >&2
+      exit 69
+    fi
+    if [ ! -f "$current/etc/cutover-lock-v1" ]; then
+      echo "the previous controller does not share the cutover lock; quiesce and unregister it before migration" >&2
       exit 69
     fi
     # The status may append the log service after a semicolon. Only the

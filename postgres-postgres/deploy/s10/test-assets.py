@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import shlex
 import shutil
 from pathlib import Path
@@ -46,7 +47,7 @@ def run(args, *, env=None, expected=0):
 
 
 def install_source_fixture(root: Path):
-    """Exercise actual install code with clean, committed copies, not the working tree."""
+    """Snapshot working-tree inputs in a temporary repository and commit the fixture."""
     fixture = root / "source"
     workload = fixture / WORKLOAD_ROOT.name
     deploy = workload / "deploy" / "s10"
@@ -140,7 +141,7 @@ def test_static_contract() -> None:
     assert "sh ./deploy/s10/install.sh" in readme
 
     control = (ASSET_ROOT / "bin" / "device-control").read_text(encoding="utf-8")
-    assert '"$sv_bin" once "$service_path"' in control
+    assert '"$sv_bin" once "$release_root/service"' in control
     assert '"$sv_bin" up "$service_path"' not in control
     assert "clear-stale" in control
     assert "--pre-iteration-guard" in control
@@ -348,7 +349,7 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
         run([current / "bin" / "device-control", "start"], env=lifecycle_env)
         assert sv_args.read_text(encoding="utf-8").splitlines() == [
             "once",
-            str(service),
+            str(release / "service"),
         ]
 
         status = run(
@@ -356,6 +357,18 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
             env=lifecycle_env,
         )
         assert "controller_pid_state=none" in status.stdout
+
+        lock = deployment_base / ".install.lock"
+        lock.mkdir()
+        try:
+            for action in ("start", "campaign"):
+                denied = run([current / "bin" / "device-control", action],
+                             env=lifecycle_env, expected=69)
+                assert "deployment or another controller start" in denied.stderr
+                assert not (state_root / "controller.pid").exists()
+                assert sv_args.read_text().splitlines() == ["status", str(service)]
+        finally:
+            lock.rmdir()
 
         indeterminate_pid = "999999998"
         fake_ps = fake_bin / "ps"
@@ -424,9 +437,10 @@ def test_immutable_release_and_guarded_activation() -> None:
         base_env = os.environ.copy()
         base_env["PATH"] = str(fake) + os.pathsep + base_env["PATH"]
 
-        def install(commit, expected=0, mode="down", publish_failure=False):
+        def install(commit, expected=0, mode="down", publish_failure=False, mask="022"):
             return run(
-                [SYSTEM_SH, deploy / "install.sh", "--repo-sha", commit,
+                [SYSTEM_SH, "-c", 'umask "$1"; shift; exec "$@"', "s10-fixture", mask,
+                 SYSTEM_SH, deploy / "install.sh", "--repo-sha", commit,
                  "--workload-bin", binary, "--controller-bin", controller,
                  "--server-root", server, "--service-root", services, "--shell-bin", SYSTEM_SH],
                 env={**base_env, "FAKE_SV_MODE": mode, "FAIL_PUBLISH": str(int(publish_failure))},
@@ -446,7 +460,16 @@ def test_immutable_release_and_guarded_activation() -> None:
         original_time = manifest.stat().st_mtime_ns
         original_workload = (old / "bin" / "postgres-postgres").read_bytes()
 
+        assert "deployment_unchanged=" in install(first, mode="run", mask="077").stdout
+        assert stat.S_IMODE((old / "service" / "down").stat().st_mode) == 0o644
+        for supervisor in (old / "service" / "supervise", old / "service" / "log" / "supervise"):
+            supervisor.mkdir()
+            (supervisor / "status").write_text("synthetic supervisor state")
         assert "deployment_unchanged=" in install(first, mode="run").stdout
+        extra = old / "bin" / "unexpected"
+        extra.write_text("unmanaged")
+        assert "unexpected path: bin/unexpected" in install(first, expected=1).stderr
+        extra.unlink()
         assert manifest.stat().st_mtime_ns == original_time
         assert config.read_text() == "# operator setting\n"
 
@@ -472,6 +495,20 @@ def test_immutable_release_and_guarded_activation() -> None:
         (workload_folder / "Cargo.toml").write_text("dirty")
         assert "must be clean" in install(first, expected=1).stderr
         git("checkout", "--", f"{WORKLOAD_ROOT.name}/Cargo.toml")
+        manifest_path = workload_folder / "Cargo.toml"
+        original = manifest_path.read_text()
+        direct = tomllib.loads(original)["dependencies"]["oxide-batch"]
+        shorthand, replaced = re.subn(
+            r"^oxide-batch\s*=.*$", f'oxide-batch = "{direct["version"]}"',
+            original, count=1, flags=re.MULTILINE,
+        )
+        assert replaced == 1
+        manifest_path.write_text(shorthand)
+        shorthand_sha = revision("Unsupported shorthand fixture")
+        refused = install(shorthand_sha, expected=1)
+        assert "requires a direct oxide-batch dependency with the postgres feature" in refused.stderr
+        assert "Traceback" not in refused.stderr
+        manifest_path.write_text(original)
         (fixture / "build-note").write_text("next locked revision\n")
         second = revision("Next fixture")
         target = base / "releases" / second
@@ -479,6 +516,13 @@ def test_immutable_release_and_guarded_activation() -> None:
         marker.write_text("999999999\n")
         assert "PID marker exists" in install(second, expected=69).stderr
         marker.unlink()
+        marker_file = old / "etc" / "cutover-lock-v1"
+        marker_file.unlink()
+        assert "quiesce and unregister" in install(second, expected=69).stderr
+        assert current.resolve() == old and service.resolve() == old / "service"
+        assert not target.exists()
+        marker_file.touch(mode=0o644)
+        marker_file.chmod(0o644)
         assert "not confirmed down" in install(second, expected=69, mode="run").stderr
         assert "pending controller start" in install(second, expected=69, mode="pending").stderr
         assert "not both verified" in install(second, expected=69, mode="unknown").stderr
@@ -487,6 +531,9 @@ def test_immutable_release_and_guarded_activation() -> None:
 
         install(second)
         assert current.resolve() == target and service.resolve() == target / "service"
+        for action in ("start", "campaign"):
+            denied = run([old / "bin" / "device-control", action], env=base_env, expected=69)
+            assert "not the selected, registered release" in denied.stderr
         assert manifest.read_bytes() == original_manifest
         assert config.read_text() == "# operator setting\n"
         assert not list((base / "releases").glob(".stage.*"))
@@ -498,8 +545,13 @@ def test_immutable_release_and_guarded_activation() -> None:
         # replace inside this isolated synthetic filesystem only.
         real_python = shlex.quote(sys.executable)
         fault = fake / "fail-publish.py"
-        fault.write_text("""import os, runpy, sys
+        fault.write_text("""import os, pathlib, runpy, subprocess, sys
 script, command, release, current, service = sys.argv[1:]
+old_control = pathlib.Path(current).resolve() / "bin" / "device-control"
+for action in ("start", "campaign"):
+    denied = subprocess.run([old_control, action], text=True, capture_output=True, timeout=2)
+    assert denied.returncode == 69 and "incomplete" in denied.stderr, denied
+
 real_replace = os.replace
 def fail_service_replace(source, target):
     if os.fspath(target) == service:

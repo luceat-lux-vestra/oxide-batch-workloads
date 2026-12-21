@@ -1,11 +1,12 @@
 #!/usr/bin/env sh
 set -eu
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-release_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+release_root=$(CDPATH='' cd -- "$script_dir/.." && pwd -P)
 runtime_env="$release_root/etc/runtime.env"
 
 [ -r "$runtime_env" ] || { echo "missing runtime environment: $runtime_env" >&2; exit 78; }
+# shellcheck source=/dev/null
 . "$runtime_env"
 
 campaign_config="$OXIDE_CONFIG_ROOT/campaign.env"
@@ -30,6 +31,7 @@ load_campaign_config() {
     echo "missing campaign config: $campaign_config" >&2
     return 78
   }
+  # shellcheck source=/dev/null
   . "$campaign_config"
   : "${DATABASE_URL:?DATABASE_URL must be set in campaign.env}"
   : "${OXIDE_CAMPAIGN_ID:?OXIDE_CAMPAIGN_ID must be set in campaign.env}"
@@ -145,12 +147,44 @@ run_guard() {
   exit 70
 }
 
-run_campaign() {
-  validate_runtime
-  require_no_pid_state
+require_selected_release() {
+  current="$OXIDE_DEPLOYMENT_BASE/current"
+  pending="$OXIDE_DEPLOYMENT_BASE/.publish-pending"
+  if [ -e "$pending" ] || [ -L "$pending" ]; then
+    echo "refusing start: deployment publication is incomplete" >&2
+    return 69
+  fi
+  if ! { [ -L "$current" ] && [ -d "$current" ] &&
+         [ -L "$service_path" ] && [ -d "$service_path" ] &&
+         [ "$(CDPATH='' cd -- "$current" && pwd -P)" = "$release_root" ] &&
+         [ "$(CDPATH='' cd -- "$service_path" && pwd -P)" = "$release_root/service" ]; }; then
+    echo "refusing start: this release is not the selected, registered release" >&2
+    return 69
+  fi
+}
 
+claim_campaign() (
+  # Share the installer's exclusive lock only through the PID handoff.
+  # Holding it while asking runit to start could deadlock the run script.
+  lock="$OXIDE_DEPLOYMENT_BASE/.install.lock"
+  if ! mkdir "$lock" 2>/dev/null; then
+    echo "refusing start: deployment or another controller start is in progress" >&2
+    exit 69
+  fi
+  trap 'rmdir -- "$lock"' 0
+  trap 'exit 1' HUP INT TERM
+  require_selected_release
+  require_no_pid_state
   umask 077
-  printf '%s\n' "$$" > "$pid_file"
+  printf '%s\n' "$1" > "$pid_file"
+)
+
+
+run_campaign() {
+  require_selected_release
+  validate_runtime
+  claim_campaign "$$"
+  umask 077
 
   child_pid=""
   cleanup_pid() {
@@ -197,9 +231,16 @@ run_campaign() {
 }
 
 manage_start() {
+  require_selected_release
   validate_runtime
   require_no_pid_state
-  "$sv_bin" once "$service_path"
+  if [ -d "$OXIDE_DEPLOYMENT_BASE/.install.lock" ]; then
+    echo "refusing start: deployment or another controller start is in progress" >&2
+    return 69
+  fi
+  # Do not retarget a request made from the former release to a new release.
+  # The service's campaign path revalidates the selection under the lock.
+  "$sv_bin" once "$release_root/service"
 }
 
 manage_stop() {

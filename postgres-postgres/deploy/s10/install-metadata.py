@@ -34,14 +34,19 @@ def receipt(source: Path, revision: str, stage: Path, shell: str) -> None:
     policy = runpy.run_path(str(validator))
     for directory in (repo, workload):
         policy["validate_cargo_source_config"](directory)
-    version = policy["validate_campaign_graph"](workload)["oxide-batch"]
+    graph = policy["validate_campaign_graph"](workload)
     lockfile = workload / "Cargo.lock"
+    manifest = tomllib.loads((workload / "Cargo.toml").read_text())
+    dependencies = manifest.get("dependencies")
+    direct = dependencies.get("oxide-batch") if isinstance(dependencies, dict) else None
+    features = direct.get("features") if isinstance(direct, dict) else None
+    if (not isinstance(features, list) or not all(isinstance(item, str) for item in features)
+            or "postgres" not in features or "oxide-batch" not in graph):
+        raise ValueError("workload manifest requires a direct oxide-batch dependency with the postgres feature")
     (dependency,) = (
         p for p in tomllib.loads(lockfile.read_text())["package"]
         if p["name"] == "oxide-batch"
     )
-    manifest = tomllib.loads((workload / "Cargo.toml").read_text())
-    features = manifest["dependencies"]["oxide-batch"]["features"]
 
     def digest(path):
         with path.open("rb") as input_file:
@@ -53,7 +58,7 @@ def receipt(source: Path, revision: str, stage: Path, shell: str) -> None:
         "schema": "oxide-batch-workloads.s10-deployment",
         "schema_version": 2,
         "repository_sha": actual,
-        "oxide_batch_version": version,
+        "oxide_batch_version": graph["oxide-batch"],
         "oxide_batch_features": features,
         "oxide_batch_registry_source": dependency["source"],
         "cargo_lock_sha256": digest(lockfile),
@@ -79,6 +84,18 @@ def same_release(existing: Path, staged: Path) -> None:
 
     if existing.is_symlink() or read(existing / "deployment.json") != read(staged / "deployment.json"):
         raise ValueError("existing release has a different or legacy deployment record")
+    # runsv owns these two runtime subtrees; they are not part of the
+    # installed payload. All other extra paths invalidate equality.
+    supervisor_roots = {Path("service/supervise"), Path("service/log/supervise")}
+    for installed in existing.rglob("*"):
+        relative = installed.relative_to(existing)
+        if relative in supervisor_roots or any(
+            ancestor in supervisor_roots for ancestor in relative.parents
+        ):
+            continue
+        candidate = staged / relative
+        if not candidate.exists():
+            raise ValueError(f"existing release has an unexpected path: {relative}")
     for candidate in staged.rglob("*"):
         relative = candidate.relative_to(staged)
         installed = existing / relative
