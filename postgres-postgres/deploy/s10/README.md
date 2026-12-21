@@ -12,6 +12,7 @@ Source checkout and runtime state stay separate:
 ~/server/workloads/oxide-batch-workloads/postgres-postgres/
   releases/<repository-sha>/                           # immutable deployed release
   current -> releases/<repository-sha>
+  .publish-pending                                    # revision awaiting both pointers (when present)
 ~/server/config/oxide-batch-workloads/postgres-postgres-endurance/
   campaign.env                                         # operator-owned runtime configuration
 ~/server/data/oxide-batch-workloads/postgres-postgres-endurance/
@@ -75,12 +76,20 @@ pointer with a same-filesystem rename. Never redeploy concurrently with manual
 controller start or management. When a prior deployment exists, replacement
 requires matching current/service pointers, runit reporting the controller
 down, and no controller PID marker; nothing automatically stops a running
-service or clears a marker. Refusal leaves the previous release and pointers
-in place. Identical reinstall of the same revision is a no-op, even while
-running, and does not reactivate an older release. Changed files or a legacy
-deployment record at the same revision are refused, not rewritten; deploy a
-new revision instead. Inspect an interrupted install's lock and pointers before
-retrying; do not delete a lock while an installer may still own it.
+service or clears a marker. Refusal before publication leaves the previous
+release and pointers in place. Identical reinstall after a completed
+publication is a no-op, even while running, and does not reactivate an older
+release. Changed files or a legacy record at the same revision are refused,
+not rewritten; deploy a new revision instead.
+
+The installer writes `.publish-pending` with the candidate revision before
+moving the staged release into place, then removes the marker only after both
+link updates succeed. A retry refuses to proceed while that marker exists.
+After an interrupted publication, verify no installer is running and inspect
+the marker, the candidate record, and both pointers before any manual recovery.
+Do not simply delete the marker and retry an inactive candidate: an identical
+historical release is not automatically activated. The two pointer changes
+are not a single atomic operation.
 
 Installation does not migrate, reset, seed, start, or resume a campaign. It
 preserves existing `campaign.env` and log-rotation configuration.

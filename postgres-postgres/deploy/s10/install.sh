@@ -114,7 +114,9 @@ service_name="oxide-batch-postgres-endurance"
 service_link="$service_root/$service_name"
 disk_guard="$server_root/scripts/disk-guard.sh"
 
-command -v python3 >/dev/null 2>&1 || { echo "Python 3.11+ is required for lockfile validation" >&2; exit 69; }
+python3 -c 'import hashlib, sys, tomllib; sys.exit(0 if sys.version_info >= (3, 11) and callable(hashlib.file_digest) else 1)' \
+  >/dev/null 2>&1 || { echo "Python 3.11+ is required for lockfile validation" >&2; exit 69; }
+command -v git >/dev/null 2>&1 || { echo "Git is required for exact source validation" >&2; exit 69; }
 metadata="$script_dir/install-metadata.py"
 
 mkdir -p "$releases_root"
@@ -132,6 +134,11 @@ cleanup() {
 }
 trap cleanup 0
 trap 'exit 1' HUP INT TERM
+pending="$deployment_base/.publish-pending"
+if [ -e "$pending" ] || [ -L "$pending" ]; then
+  echo "previous publication incomplete; inspect $pending and both pointers before retrying" >&2
+  exit 69
+fi
 stage=$(mktemp -d "$releases_root/.stage.XXXXXX")
 mkdir -p "$stage/bin" "$stage/etc" "$stage/service/log"
 
@@ -200,9 +207,13 @@ fi
 
 require_inactive
 chmod 0755 "$stage"
+# A release can become visible before both pointers are published. Keep this
+# record on failure so a retry cannot falsely report a successful no-op.
+(umask 077; set -C; printf '%s\n' "$repo_sha" > "$pending")
 mv -- "$stage" "$release_dir"
 stage=""
 python3 "$metadata" publish-links "$release_dir" "$current" "$service_link"
+rm -- "$pending"
 
 printf 'installed_release=%s\n' "$release_dir"
 printf 'current=%s\n' "$current"
