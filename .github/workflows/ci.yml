@@ -198,7 +198,7 @@ jobs:
 
       - name: Install maintained zizmor
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: zizmor
           checksum: true
@@ -360,7 +360,7 @@ jobs:
 
       - name: Install maintained sccache
         if: matrix.name == 'csv-postgres'
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: sccache
           checksum: true
@@ -441,7 +441,7 @@ jobs:
 
       - name: Install nextest where required
         if: steps.prepare.outputs.nextest == 'true'
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest
           checksum: true
@@ -722,7 +722,7 @@ jobs:
           persist-credentials: false
 
       - name: Install maintained cargo-deny
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-deny
           checksum: true
@@ -806,13 +806,13 @@ jobs:
           python3 .github/scripts/trusted-codeql-runtime-validation.py check-contract
 
       - name: Initialize PR-only CodeQL runtime
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: actions
           build-mode: none
 
       - name: Analyze PR-only CodeQL runtime without upload
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:actions
           upload: never
