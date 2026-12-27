@@ -202,7 +202,9 @@
         ".github/workflows/profile-postgres-postgres-timeline.yml",
         ".github/workflows/release-codeql-preflight.yml",
         ".github/workflows/sccache-final-main-producer.yml",
-        ".github/workflows/scheduled-supply-chain-audit.yml"
+        ".github/workflows/scheduled-supply-chain-audit.yml",
+        ".github/workflows/osv-scanner.yml",
+        ".github/workflows/security-scan.yml"
       ],
       "strategy": "UPDATE_PR",
       "authority": "https://github.com/actions/runner-images/blob/1ede08b87c78b9a8871f4761a20f9b5fd94796c4/README.md",
@@ -526,7 +528,9 @@
         ".github/workflows/profile-postgres-postgres-timeline.yml",
         ".github/workflows/release-codeql-preflight.yml",
         ".github/workflows/sccache-final-main-producer.yml",
-        ".github/workflows/scheduled-supply-chain-audit.yml"
+        ".github/workflows/scheduled-supply-chain-audit.yml",
+        ".github/workflows/osv-scanner.yml",
+        ".github/workflows/security-scan.yml"
       ],
       "strategy": "DEPENDABOT",
       "authority": "https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference",
