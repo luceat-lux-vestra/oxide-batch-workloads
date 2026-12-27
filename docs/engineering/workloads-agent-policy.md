@@ -31,7 +31,7 @@ Framework-owned durable metadata and workload-owned business data are separate c
 
 For non-trivial changes:
 
-1. Apply the local execution/recovery policies and read the repository `README.md`.
+1. Read the [agent bootstrap](../../AGENTS.md) and repository `README.md`; owner-authorized governed work must first load the verified shared execution and recovery policy.
 2. Read the affected workload's README and its existing validation evidence.
 3. Inspect the exact published OxideBatch API/version that the workload consumes; do not reason from framework `main` when validating an older release.
 4. Classify impact on correctness, transactions, checkpoints, restart/recovery, idempotency, input identity, resource bounds, diagnostics, evidence reproducibility, and public claims.
@@ -137,15 +137,15 @@ Do not modify the workload solely to conceal a framework defect. Keep temporary 
 
 ## Scope discipline
 
-Keep workload validation focused on the accepted consumer contract; do not expand into framework development or unrelated campaigns. Apply the local execution policy for ownership and scope.
+Keep workload validation focused on the accepted consumer contract; do not expand into framework development or unrelated campaigns. For owner-authorized governed work, apply the verified shared execution policy for ownership and scope.
 
 ## Workload failure evidence
 
-Apply EG-AI-001 for failure diagnosis, remediation and CI observation. Preserve real workload oracles, provenance and evidence obligations. This repository has no mandatory PR-body failure declaration, dedicated `failure-triage` context or sticky classification reporter; use the existing applicable Merge Gate and evidence contracts.
+For owner-authorized governed work, apply the verified shared EG-AI-001 policy for failure diagnosis, remediation and CI observation. Preserve real workload oracles, provenance and evidence obligations. This repository has no mandatory PR-body failure declaration, dedicated `failure-triage` context or sticky classification reporter; use the existing applicable Merge Gate and evidence contracts.
 
 ## Domain acceptance evidence
 
-Apply the execution policy's exact final HEAD and current-composition review. Domain review must establish API/version provenance, transaction/restart semantics, diagnostics, resource retention, independent verification and evidence consistency.
+Preserve exact final HEAD and current-composition review under native governance and, for owner-authorized governed work, the verified shared execution policy. Domain review must establish API/version provenance, transaction/restart semantics, diagnostics, resource retention, independent verification and evidence consistency.
 
 A task is done only when:
 
@@ -160,4 +160,4 @@ A task is done only when:
 
 The active native `Protect main` ruleset (21944159) requires `Merge Gate` from GitHub Actions integration 15368, squash-only, review-thread resolution and no bypass. Native strict/up-to-date status enforcement is false (PR #255); this does not waive the local exact-HEAD and current-composition proof. The existing 15-dependency CI DAG and scope classification govern applicable checks. Full CodeQL uses trusted protected-main exact-source scheduled/manual four-language scans; selective PR runtime compatibility is distinct. Retain release preflight for its actual publication contract; do not infer live administrator setup or clean security results from source alone.
 
-See [EG-AI-001](agent-execution-policy.md), [recovery](agent-recovery.md), [native governance](../../GOVERNANCE.md), [workload contract](../../.github/WORKLOAD_CONTRACT.md) and [evidence contract](../../.github/EVIDENCE_CONTRACT.md).
+See [agent bootstrap (EG-AI-001 reference)](../../AGENTS.md), [native governance](../../GOVERNANCE.md), [workload contract](../../.github/WORKLOAD_CONTRACT.md) and [evidence contract](../../.github/EVIDENCE_CONTRACT.md).
