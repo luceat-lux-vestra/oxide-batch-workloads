@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
+import shlex
 import shutil
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
+import tomllib
 
 ASSET_ROOT = Path(__file__).resolve().parent
 WORKLOAD_ROOT = ASSET_ROOT.parent.parent
 INSTALL = ASSET_ROOT / "install.sh"
-REPO_SHA = "0123456789abcdef0123456789abcdef01234567"
 SYSTEM_SH = shutil.which("sh")
 if SYSTEM_SH is None:
     raise RuntimeError("repository-side S10 asset tests require sh on PATH")
@@ -41,6 +44,55 @@ def run(args, *, env=None, expected=0):
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
     return result
+
+
+def install_source_fixture(root: Path):
+    """Snapshot working-tree inputs in a temporary repository and commit the fixture."""
+    fixture = root / "source"
+    workload = fixture / WORKLOAD_ROOT.name
+    deploy = workload / "deploy" / "s10"
+    shutil.copytree(ASSET_ROOT, deploy, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("Cargo.toml", "Cargo.lock"):
+        shutil.copy2(WORKLOAD_ROOT / name, workload / name)
+    validator = Path(".github/scripts/validate-oxidebatch-provenance.py")
+    (fixture / validator).parent.mkdir(parents=True)
+    shutil.copy2(WORKLOAD_ROOT.parent / validator, fixture / validator)
+    for source, destination in ((WORKLOAD_ROOT.parent, fixture), (WORKLOAD_ROOT, workload)):
+        if (source / ".cargo").is_dir():
+            shutil.copytree(source / ".cargo", destination / ".cargo")
+
+    def git(*args):
+        return run(["git", "-C", fixture, *args]).stdout.strip()
+
+    def revision(message):
+        git("add", ".")
+        git("commit", "-qm", message)
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "commit.gpgsign", "false")
+    return fixture, workload, deploy, git, revision
+
+
+def test_python_capability_precedes_deployment() -> None:
+    with tempfile.TemporaryDirectory(prefix="oxide-s10-python-") as temp:
+        root = Path(temp).resolve()
+        fake = root / "fake"
+        binary = fake / "workload"
+        write_executable(binary, f"#!{SYSTEM_SH}\nexit 0\n")
+        write_executable(fake / "python3", f"#!{SYSTEM_SH}\necho unusable interpreter >&2\nexit 1\n")
+        server, services = root / "server", root / "services"
+        result = run(
+            [SYSTEM_SH, INSTALL, "--repo-sha", "a" * 40,
+             "--workload-bin", binary, "--controller-bin", binary,
+             "--server-root", server, "--service-root", services, "--shell-bin", SYSTEM_SH],
+            env={**os.environ, "PATH": str(fake) + os.pathsep + os.environ["PATH"]},
+            expected=69,
+        )
+        assert "Python 3.11+ is required" in result.stderr
+        assert not server.exists() and not services.exists()
 
 
 def campaign_config(server_root: Path, campaign_id: str) -> Path:
@@ -89,7 +141,7 @@ def test_static_contract() -> None:
     assert "sh ./deploy/s10/install.sh" in readme
 
     control = (ASSET_ROOT / "bin" / "device-control").read_text(encoding="utf-8")
-    assert '"$sv_bin" once "$service_path"' in control
+    assert '"$sv_bin" once "$release_root/service"' in control
     assert '"$sv_bin" up "$service_path"' not in control
     assert "clear-stale" in control
     assert "--pre-iteration-guard" in control
@@ -127,7 +179,9 @@ def test_static_contract() -> None:
 
 def test_install_guard_lifecycle_and_controller_propagation() -> None:
     with tempfile.TemporaryDirectory(prefix="oxide-s10-deploy-") as temp:
-        root = Path(temp)
+        root = Path(temp).resolve()
+        _, workload_root, deploy, _, revision = install_source_fixture(root)
+        repo_sha = revision("Lifecycle fixture")
         server_root = root / "server"
         service_root = root / "services"
         fake_bin = root / "fake"
@@ -156,9 +210,9 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
         run(
             [
                 SYSTEM_SH,
-                INSTALL,
+                deploy / "install.sh",
                 "--repo-sha",
-                REPO_SHA,
+                repo_sha,
                 "--workload-bin",
                 workload,
                 "--controller-bin",
@@ -175,7 +229,7 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
         deployment_base = (
             server_root / "workloads" / "oxide-batch-workloads" / "postgres-postgres"
         )
-        release = deployment_base / "releases" / REPO_SHA
+        release = deployment_base / "releases" / repo_sha
         current = deployment_base / "current"
         service = service_root / "oxide-batch-postgres-endurance"
         evidence_root = server_root / "evidence" / "oxide-batch-workloads"
@@ -213,8 +267,16 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
 
         manifest = json.loads((release / "deployment.json").read_text(encoding="utf-8"))
         assert manifest["schema"] == "oxide-batch-workloads.s10-deployment"
-        assert manifest["repository_sha"] == REPO_SHA
-        assert manifest["oxide_batch_version"] == "0.7.0"
+        assert manifest["repository_sha"] == repo_sha
+        locked = next(
+            entry for entry in tomllib.loads((workload_root / "Cargo.lock").read_text())["package"]
+            if entry["name"] == "oxide-batch"
+        )
+        assert manifest["schema_version"] == 2
+        assert manifest["oxide_batch_version"] == locked["version"]
+        assert manifest["oxide_batch_registry_source"] == locked["source"]
+        assert manifest["binary_provenance"] == "operator-supplied; build not attested"
+        assert len(manifest["cargo_lock_sha256"]) == 64
         assert manifest["oxide_batch_features"] == ["postgres"]
         assert manifest["shell_binary"] == SYSTEM_SH
         assert len(manifest["workload_sha256"]) == 64
@@ -287,7 +349,7 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
         run([current / "bin" / "device-control", "start"], env=lifecycle_env)
         assert sv_args.read_text(encoding="utf-8").splitlines() == [
             "once",
-            str(service),
+            str(release / "service"),
         ]
 
         status = run(
@@ -295,6 +357,18 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
             env=lifecycle_env,
         )
         assert "controller_pid_state=none" in status.stdout
+
+        lock = deployment_base / ".install.lock"
+        lock.mkdir()
+        try:
+            for action in ("start", "campaign"):
+                denied = run([current / "bin" / "device-control", action],
+                             env=lifecycle_env, expected=69)
+                assert "deployment or another controller start" in denied.stderr
+                assert not (state_root / "controller.pid").exists()
+                assert sv_args.read_text().splitlines() == ["status", str(service)]
+        finally:
+            lock.rmdir()
 
         indeterminate_pid = "999999998"
         fake_ps = fake_bin / "ps"
@@ -341,7 +415,181 @@ def test_install_guard_lifecycle_and_controller_propagation() -> None:
         (state_root / "controller.pid").unlink()
 
 
+def test_immutable_release_and_guarded_activation() -> None:
+    with tempfile.TemporaryDirectory(prefix="oxide-s10-immutable-") as temp:
+        root = Path(temp).resolve()
+        fixture, workload_folder, deploy, git, revision = install_source_fixture(root)
+        first = revision("Initial fixture")
+        server = root / "server"
+        services = root / "services"
+        fake = root / "fake"
+        binary, controller, sv = (fake / entry for entry in ("workload", "controller", "sv"))
+        for file in (binary, controller):
+            write_executable(file, f"#!{SYSTEM_SH}\nexit 0\n")
+        write_executable(
+            sv,
+            f"#!{SYSTEM_SH}\n"
+            'test "$1" = status || exit 66\n'
+            'test "${FAKE_SV_MODE:-}" != unknown || exit 1\n'
+            'if test "${FAKE_SV_MODE:-}" = pending; then printf "down: fixture, want up; run: log\n"; exit 0; fi\n'
+            'printf "%s: fixture; run: log\n" "${FAKE_SV_MODE:-down}"\n',
+        )
+        base_env = os.environ.copy()
+        base_env["PATH"] = str(fake) + os.pathsep + base_env["PATH"]
+
+        def install(commit, expected=0, mode="down", publish_failure=False, mask="022"):
+            return run(
+                [SYSTEM_SH, "-c", 'umask "$1"; shift; exec "$@"', "s10-fixture", mask,
+                 SYSTEM_SH, deploy / "install.sh", "--repo-sha", commit,
+                 "--workload-bin", binary, "--controller-bin", controller,
+                 "--server-root", server, "--service-root", services, "--shell-bin", SYSTEM_SH],
+                env={**base_env, "FAKE_SV_MODE": mode, "FAIL_PUBLISH": str(int(publish_failure))},
+                expected=expected,
+            )
+
+        install(first)
+        base = server / "workloads" / "oxide-batch-workloads" / "postgres-postgres"
+        old = base / "releases" / first
+        current = base / "current"
+        service = services / "oxide-batch-postgres-endurance"
+        config = (server / "config" / "oxide-batch-workloads" /
+                  "postgres-postgres-endurance" / "campaign.env")
+        config.write_text("# operator setting\n")
+        manifest = old / "deployment.json"
+        original_manifest = manifest.read_bytes()
+        original_time = manifest.stat().st_mtime_ns
+        original_workload = (old / "bin" / "postgres-postgres").read_bytes()
+
+        assert "deployment_unchanged=" in install(first, mode="run", mask="077").stdout
+        assert stat.S_IMODE((old / "service" / "down").stat().st_mode) == 0o644
+        for supervisor in (old / "service" / "supervise", old / "service" / "log" / "supervise"):
+            supervisor.mkdir()
+            (supervisor / "status").write_text("synthetic supervisor state")
+        assert "deployment_unchanged=" in install(first, mode="run").stdout
+        extra = old / "bin" / "unexpected"
+        extra.write_text("unmanaged")
+        assert "unexpected path: bin/unexpected" in install(first, expected=1).stderr
+        extra.unlink()
+        assert manifest.stat().st_mtime_ns == original_time
+        assert config.read_text() == "# operator setting\n"
+
+        write_executable(binary, f"#!{SYSTEM_SH}\nexit 42\n")
+        assert "different" in install(first, expected=1).stderr
+        assert manifest.read_bytes() == original_manifest
+        assert (old / "bin" / "postgres-postgres").read_bytes() == original_workload
+        assert current.resolve() == old and service.resolve() == old / "service"
+
+        binary.write_bytes(original_workload)
+        legacy = json.loads(original_manifest)
+        legacy["schema_version"] = 1
+        manifest.write_text(json.dumps(legacy))
+        assert "legacy deployment record" in install(first, expected=1).stderr
+        assert json.loads(manifest.read_text())["schema_version"] == 1
+        manifest.write_bytes(original_manifest)
+
+        (base / ".install.lock").mkdir()
+        assert "already locked" in install(first, expected=69).stderr
+        assert (base / ".install.lock").is_dir()
+        (base / ".install.lock").rmdir()
+        assert "does not match" in install("f" * 40, expected=1).stderr
+        (workload_folder / "Cargo.toml").write_text("dirty")
+        assert "must be clean" in install(first, expected=1).stderr
+        git("checkout", "--", f"{WORKLOAD_ROOT.name}/Cargo.toml")
+        manifest_path = workload_folder / "Cargo.toml"
+        original = manifest_path.read_text()
+        direct = tomllib.loads(original)["dependencies"]["oxide-batch"]
+        shorthand, replaced = re.subn(
+            r"^oxide-batch\s*=.*$", f'oxide-batch = "{direct["version"]}"',
+            original, count=1, flags=re.MULTILINE,
+        )
+        assert replaced == 1
+        manifest_path.write_text(shorthand)
+        shorthand_sha = revision("Unsupported shorthand fixture")
+        refused = install(shorthand_sha, expected=1)
+        assert "requires a direct oxide-batch dependency with the postgres feature" in refused.stderr
+        assert "Traceback" not in refused.stderr
+        manifest_path.write_text(original)
+        (fixture / "build-note").write_text("next locked revision\n")
+        second = revision("Next fixture")
+        target = base / "releases" / second
+        marker = server / "data" / "oxide-batch-workloads" / "postgres-postgres-endurance" / "controller.pid"
+        marker.write_text("999999999\n")
+        assert "PID marker exists" in install(second, expected=69).stderr
+        marker.unlink()
+        marker_file = old / "etc" / "cutover-lock-v1"
+        marker_file.unlink()
+        assert "quiesce and unregister" in install(second, expected=69).stderr
+        assert current.resolve() == old and service.resolve() == old / "service"
+        assert not target.exists()
+        marker_file.touch(mode=0o644)
+        marker_file.chmod(0o644)
+        assert "not confirmed down" in install(second, expected=69, mode="run").stderr
+        assert "pending controller start" in install(second, expected=69, mode="pending").stderr
+        assert "not both verified" in install(second, expected=69, mode="unknown").stderr
+        assert current.resolve() == old and service.resolve() == old / "service"
+        assert not target.exists()
+
+        install(second)
+        assert current.resolve() == target and service.resolve() == target / "service"
+        for action in ("start", "campaign"):
+            denied = run([old / "bin" / "device-control", action], env=base_env, expected=69)
+            assert "not the selected, registered release" in denied.stderr
+        assert manifest.read_bytes() == original_manifest
+        assert config.read_text() == "# operator setting\n"
+        assert not list((base / "releases").glob(".stage.*"))
+        assert not (base / ".install.lock").exists()
+        assert not (base / ".publish-pending").exists()
+        assert "deployment_unchanged=" in install(second, mode="run").stdout
+
+        # Execute the actual pointer publisher, but fail the service-pointer
+        # replace inside this isolated synthetic filesystem only.
+        real_python = shlex.quote(sys.executable)
+        fault = fake / "fail-publish.py"
+        fault.write_text("""import os, pathlib, runpy, subprocess, sys
+script, command, release, current, service = sys.argv[1:]
+old_control = pathlib.Path(current).resolve() / "bin" / "device-control"
+for action in ("start", "campaign"):
+    denied = subprocess.run([old_control, action], text=True, capture_output=True, timeout=2)
+    assert denied.returncode == 69 and "incomplete" in denied.stderr, denied
+
+real_replace = os.replace
+def fail_service_replace(source, target):
+    if os.fspath(target) == service:
+        raise OSError("fixture: service pointer write failed")
+    real_replace(source, target)
+os.replace = fail_service_replace
+sys.argv = sys.argv[1:]
+runpy.run_path(script, run_name="__main__")
+""", encoding="utf-8")
+        write_executable(
+            fake / "python3",
+            f"#!{SYSTEM_SH}\n"
+            'if [ "${FAIL_PUBLISH:-0}" = 1 ] && [ "${2-}" = publish-links ]; then\n'
+            f'  exec {real_python} {shlex.quote(str(fault))} "$@"\n'
+            f'fi\nexec {real_python} "$@"\n',
+        )
+        (fixture / "build-note").write_text("third locked revision\n")
+        third = revision("Publication failure fixture")
+        assert "service pointer write failed" in install(
+            third, expected=1, publish_failure=True
+        ).stderr
+        assert current.resolve() == target and service.resolve() == target / "service"
+        installed_but_inactive = base / "releases" / third
+        assert (installed_but_inactive / "deployment.json").is_file()
+        retried = install(third, expected=69)
+        assert "publication incomplete" in retried.stderr
+        assert "deployment_unchanged=" not in retried.stdout
+        assert (base / ".publish-pending").read_text().strip() == third
+        assert "publication incomplete" in install(second, expected=69).stderr
+        assert current.resolve() == target and service.resolve() == target / "service"
+        assert not list((base / "releases").glob(".stage.*"))
+        assert not (base / ".install.lock").exists()
+
+
+
 if __name__ == "__main__":
     test_static_contract()
+    test_python_capability_precedes_deployment()
     test_install_guard_lifecycle_and_controller_propagation()
+    test_immutable_release_and_guarded_activation()
     print("S10 deployment asset contract: PASS")
