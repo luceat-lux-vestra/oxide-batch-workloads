@@ -46,10 +46,11 @@ EXPECTED_JBERET_DEPENDENCIES = [
     ("jakarta.enterprise", "jakarta.enterprise.cdi-api", "4.1.0"),
     ("jakarta.annotation", "jakarta.annotation-api", "3.0.0"),
     ("jakarta.transaction", "jakarta.transaction-api", "2.0.1"),
+    ("jakarta.el", "jakarta.el-api", "6.0.1"),
     ("org.jboss.logging", "jboss-logging", "3.6.3.Final"),
     ("org.jboss.marshalling", "jboss-marshalling", "2.3.0"),
-    ("org.jboss.weld", "weld-core-impl", "5.1.7.Final"),
-    ("org.jboss.weld.se", "weld-se-core", "5.1.7.Final"),
+    ("org.jboss.weld", "weld-core-impl", "7.0.1.Final"),
+    ("org.jboss.weld.se", "weld-se-core", "7.0.1.Final"),
     ("org.wildfly.security", "wildfly-elytron-security-manager", "2.9.4.Final"),
     ("org.wildfly.security", "wildfly-elytron-security-manager-action", "2.9.4.Final"),
 ]

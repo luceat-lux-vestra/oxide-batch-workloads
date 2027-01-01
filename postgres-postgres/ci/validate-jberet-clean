@@ -78,10 +78,11 @@ for required in \
   'jakarta.enterprise:jakarta.enterprise.cdi-api:jar:4.1.0' \
   'jakarta.annotation:jakarta.annotation-api:jar:3.0.0' \
   'jakarta.transaction:jakarta.transaction-api:jar:2.0.1' \
+  'jakarta.el:jakarta.el-api:jar:6.0.1' \
   'org.jboss.logging:jboss-logging:jar:3.6.3.Final' \
   'org.jboss.marshalling:jboss-marshalling:jar:2.3.0' \
-  'org.jboss.weld:weld-core-impl:jar:5.1.7.Final' \
-  'org.jboss.weld.se:weld-se-core:jar:5.1.7.Final' \
+  'org.jboss.weld:weld-core-impl:jar:7.0.1.Final' \
+  'org.jboss.weld.se:weld-se-core:jar:7.0.1.Final' \
   'org.wildfly.security:wildfly-elytron-security-manager:jar:2.9.4.Final' \
   'org.wildfly.security:wildfly-elytron-security-manager-action:jar:2.9.4.Final' \
   "org.postgresql:postgresql:jar:$pgjdbc_version:"; do
