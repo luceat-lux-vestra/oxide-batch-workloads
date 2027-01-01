@@ -29,8 +29,11 @@ candidate is a performance claim by itself.
   module POM and compares it with the actual library. Historical observations
   remain tied to their recorded dependency tree and original versions.
 - JBeret: exact stable `org.jberet:jberet-se:3.2.0.Final`, with Jakarta Batch
-  2.1.1 and the Java-SE provided runtime prerequisites pinned explicitly from
-  the JBeret 3.2.0.Final release parent.
+  2.1.1 and the Java-SE provided runtime prerequisites pinned explicitly. The
+  CDI/Weld/Jakarta EL generation is independently qualified for the Weld
+  7.0.1.Final runtime (`jakarta.cdi-api:5.0.0`, `jakarta.el-api:6.0.1`), not
+  taken from the JBeret 3.2.0.Final release parent, whose CDI 4.1.0 selection
+  predates Weld 7.
 - Spring Batch 6.0.5's published graph reaches `org.jspecify:jspecify` 1.0.0
   through Spring Framework and 1.0.1 through Micrometer. The Spring module has
   one scoped `dependencyConvergence` exception for exactly that coordinate and
@@ -42,7 +45,7 @@ candidate is a performance claim by itself.
   module therefore scopes `dependencyConvergence` exceptions to exactly these
   six coordinates: `jakarta.el:jakarta.el-api`,
   `jakarta.inject:jakarta.inject-api`,
-  `jakarta.enterprise:jakarta.enterprise.cdi-api`,
+  `jakarta.cdi:jakarta.cdi-api`,
   `org.jboss.logging:jboss-logging`,
   `jakarta.interceptor:jakarta.interceptor-api`, and
   `jakarta.annotation:jakarta.annotation-api`. `requireUpperBoundDeps` is

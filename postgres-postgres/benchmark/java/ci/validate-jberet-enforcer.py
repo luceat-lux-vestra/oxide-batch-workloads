@@ -14,7 +14,7 @@ NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 EXPECTED_COORDINATES = [
     "jakarta.el:jakarta.el-api",
     "jakarta.inject:jakarta.inject-api",
-    "jakarta.enterprise:jakarta.enterprise.cdi-api",
+    "jakarta.cdi:jakarta.cdi-api",
     "org.jboss.logging:jboss-logging",
     "jakarta.interceptor:jakarta.interceptor-api",
     "jakarta.annotation:jakarta.annotation-api",
