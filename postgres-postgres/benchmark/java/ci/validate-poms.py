@@ -43,7 +43,7 @@ EXPECTED_JBERET_DEPENDENCIES = [
     ("org.jberet", "jberet-se", "3.2.0.Final"),
     ("jakarta.batch", "jakarta.batch-api", "2.1.1"),
     ("jakarta.inject", "jakarta.inject-api", "2.0.1.MR"),
-    ("jakarta.enterprise", "jakarta.enterprise.cdi-api", "4.1.0"),
+    ("jakarta.cdi", "jakarta.cdi-api", "5.0.0"),
     ("jakarta.annotation", "jakarta.annotation-api", "3.0.0"),
     ("jakarta.transaction", "jakarta.transaction-api", "2.0.1"),
     ("jakarta.el", "jakarta.el-api", "6.0.1"),

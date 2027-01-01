@@ -75,7 +75,7 @@ for required in \
   'org.jberet:jberet-core:jar:3.2.0.Final' \
   'jakarta.batch:jakarta.batch-api:jar:2.1.1' \
   'jakarta.inject:jakarta.inject-api:jar:2.0.1.MR' \
-  'jakarta.enterprise:jakarta.enterprise.cdi-api:jar:4.1.0' \
+  'jakarta.cdi:jakarta.cdi-api:jar:5.0.0' \
   'jakarta.annotation:jakarta.annotation-api:jar:3.0.0' \
   'jakarta.transaction:jakarta.transaction-api:jar:2.0.1' \
   'jakarta.el:jakarta.el-api:jar:6.0.1' \

@@ -19,7 +19,7 @@
     <dependency><groupId>org.jberet</groupId><artifactId>jberet-se</artifactId><version>3.2.0.Final</version></dependency>
     <dependency><groupId>jakarta.batch</groupId><artifactId>jakarta.batch-api</artifactId><version>2.1.1</version></dependency>
     <dependency><groupId>jakarta.inject</groupId><artifactId>jakarta.inject-api</artifactId><version>2.0.1.MR</version></dependency>
-    <dependency><groupId>jakarta.enterprise</groupId><artifactId>jakarta.enterprise.cdi-api</artifactId><version>4.1.0</version></dependency>
+    <dependency><groupId>jakarta.cdi</groupId><artifactId>jakarta.cdi-api</artifactId><version>5.0.0</version></dependency>
     <dependency><groupId>jakarta.annotation</groupId><artifactId>jakarta.annotation-api</artifactId><version>3.0.0</version></dependency>
     <dependency><groupId>jakarta.transaction</groupId><artifactId>jakarta.transaction-api</artifactId><version>2.0.1</version></dependency>
     <dependency><groupId>jakarta.el</groupId><artifactId>jakarta.el-api</artifactId><version>6.0.1</version></dependency>
@@ -47,7 +47,7 @@
                   <excludes>
                     <exclude>jakarta.el:jakarta.el-api</exclude>
                     <exclude>jakarta.inject:jakarta.inject-api</exclude>
-                    <exclude>jakarta.enterprise:jakarta.enterprise.cdi-api</exclude>
+                    <exclude>jakarta.cdi:jakarta.cdi-api</exclude>
                     <exclude>org.jboss.logging:jboss-logging</exclude>
                     <exclude>jakarta.interceptor:jakarta.interceptor-api</exclude>
                     <exclude>jakarta.annotation:jakarta.annotation-api</exclude>
@@ -57,7 +57,7 @@
                   <includes>
                     <include>jakarta.el:jakarta.el-api</include>
                     <include>jakarta.inject:jakarta.inject-api</include>
-                    <include>jakarta.enterprise:jakarta.enterprise.cdi-api</include>
+                    <include>jakarta.cdi:jakarta.cdi-api</include>
                     <include>org.jboss.logging:jboss-logging</include>
                     <include>jakarta.interceptor:jakarta.interceptor-api</include>
                     <include>jakarta.annotation:jakarta.annotation-api</include>
