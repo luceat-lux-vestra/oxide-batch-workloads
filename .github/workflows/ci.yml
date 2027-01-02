@@ -8,9 +8,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches: [main]
-  push:
-    branches: [main]
   workflow_dispatch: {}
+  workflow_call:
+    outputs:
+      final_cache_seed:
+        value: ${{ jobs.discover.outputs.final_cache_seed }}
 
 permissions:
   contents: read
@@ -66,12 +68,23 @@ jobs:
       governance: ${{ steps.qualification-scope.outputs.governance }}
       codeql_runtime_classification_outcome: ${{ steps.codeql-runtime-scope.outcome }}
       codeql_runtime_required: ${{ steps.codeql-runtime-scope.outputs.required }}
+      final_cache_seed: ${{ steps.final-cache-seed.outputs.required }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Classify protected-main Final compiler seed
+        id: final-cache-seed
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' }}
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          python3 .github/scripts/final_cache_scope.py \
+            --before "$BEFORE_SHA" --head "$EXPECTED_SHA" --github-output "$GITHUB_OUTPUT"
 
       - name: Test PR qualification scope classifier
         run: python3 .github/scripts/test-detect-pr-qualification-scope.py
@@ -344,8 +357,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SEED_REQUIRED: ${{ needs.discover.outputs.final_cache_seed }}
+          EXPECTED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          if [[ "$SEED_REQUIRED" == true ]]; then
+            test "$GITHUB_EVENT_NAME" = push
+            test "$DEFAULT_BRANCH" = main
+            test "$GITHUB_REF" = refs/heads/main
+            [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+            test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+            git cat-file -e "$EXPECTED_SHA^{commit}"
+            echo "base_sha=$EXPECTED_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           repo_json="$(gh api -H 'Accept: application/vnd.github+json' "repos/$GITHUB_REPOSITORY")"
           jq -e \
             --arg repo "$GITHUB_REPOSITORY" \
@@ -375,14 +400,23 @@ jobs:
           BASE_SHA: ${{ steps.final-trusted-base.outputs.base_sha }}
           CARGO_INCREMENTAL: "0"
           COMPILE_SURFACE: csv-postgres-final-ci-v1
+          SEED_REQUIRED: ${{ needs.discover.outputs.final_cache_seed }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = aarch64
-          lock_payload="$(gh api \
-            -H 'Accept: application/vnd.github+json' \
-            "repos/$GITHUB_REPOSITORY/contents/csv-postgres/Cargo.lock?ref=$BASE_SHA" \
-            --jq '.content')"
-          lock_hash="$(printf '%s' "$lock_payload" | tr -d '\n' | base64 --decode | sha256sum | awk '{print $1}')"
+          if [[ "$SEED_REQUIRED" == true ]]; then
+            test "$GITHUB_EVENT_NAME" = push
+            test "$GITHUB_REF" = refs/heads/main
+            test "$BASE_SHA" = "$GITHUB_SHA"
+            test "$(git rev-parse HEAD)" = "$BASE_SHA"
+            lock_hash="$(sha256sum csv-postgres/Cargo.lock | awk '{print $1}')"
+          else
+            lock_payload="$(gh api \
+              -H 'Accept: application/vnd.github+json' \
+              "repos/$GITHUB_REPOSITORY/contents/csv-postgres/Cargo.lock?ref=$BASE_SHA" \
+              --jq '.content')"
+            lock_hash="$(printf '%s' "$lock_payload" | tr -d '\n' | base64 --decode | sha256sum | awk '{print $1}')"
+          fi
           env_hash="$(
             {
               rustc -Vv
@@ -401,9 +435,17 @@ jobs:
           [[ "$env_hash" =~ ^[0-9a-f]{64}$ ]]
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
 
-          key="workloads-final-csv-postgres-sccache-v1-linux-arm64-$env_hash-$lock_hash-$BASE_SHA"
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-          echo "lock_prefix=workloads-final-csv-postgres-sccache-v1-linux-arm64-$env_hash-$lock_hash-" >> "$GITHUB_OUTPUT"
+          family="workloads-final-csv-postgres-sccache-v1-linux-arm64-$env_hash"
+          lock_prefix="$family-$lock_hash-"
+          key="$lock_prefix$BASE_SHA"
+          {
+            echo "key=$key"
+            echo "restore_keys<<EOF"
+            echo "$lock_prefix"
+            # Only the trusted-main writer may restore across lock families.
+            if [[ "$SEED_REQUIRED" == true ]]; then echo "$family-"; fi
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
           echo "trusted Final compiler-cache key: $key"
 
       - name: Restore exact protected-main Final compiler cache
@@ -413,12 +455,27 @@ jobs:
         with:
           path: ${{ runner.temp }}/workloads-final-csv-postgres-sccache
           key: ${{ steps.final-cache-id.outputs.key }}
-          restore-keys: |
-            ${{ steps.final-cache-id.outputs.lock_prefix }}
+          restore-keys: ${{ steps.final-cache-id.outputs.restore_keys }}
 
+
+      - name: Enable writable Final compiler cache for exact main seed
+        if: ${{ matrix.name == 'csv-postgres' && needs.discover.outputs.final_cache_seed == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        id: enable-final-writable
+        shell: bash
+        working-directory: csv-postgres
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rm -rf target
+          {
+            echo "CARGO_INCREMENTAL=0"
+            echo "SCCACHE_CACHE_SIZE=768M"
+            echo "SCCACHE_DIR=$RUNNER_TEMP/workloads-final-csv-postgres-sccache"
+            echo "RUSTC_WRAPPER=sccache"
+          } >> "$GITHUB_ENV"
 
       - name: Enable restore-only Final compiler cache on compatible main cache
-        if: matrix.name == 'csv-postgres' && steps.restore-final-sccache.outputs.cache-matched-key != ''
+        if: ${{ matrix.name == 'csv-postgres' && needs.discover.outputs.final_cache_seed != 'true' && steps.restore-final-sccache.outputs.cache-matched-key != '' }}
         id: enable-final-sccache
         shell: bash
         run: |
@@ -432,11 +489,11 @@ jobs:
           echo "compatible protected-main Final compiler cache restored (read-only)"
 
       - name: Final compiler-cache miss fallback
-        if: matrix.name == 'csv-postgres' && steps.restore-final-sccache.outputs.cache-matched-key == ''
+        if: ${{ matrix.name == 'csv-postgres' && needs.discover.outputs.final_cache_seed != 'true' && steps.restore-final-sccache.outputs.cache-matched-key == '' }}
         run: echo "No compatible protected-main Final compiler cache; continuing with the canonical uncached Final contract."
 
       - name: Zero Final compiler-cache stats
-        if: matrix.name == 'csv-postgres' && steps.enable-final-sccache.outcome == 'success'
+        if: ${{ matrix.name == 'csv-postgres' && (steps.enable-final-sccache.outcome == 'success' || steps.enable-final-writable.outcome == 'success') }}
         run: sccache --zero-stats
 
       - name: Install nextest where required
@@ -517,10 +574,67 @@ jobs:
               raise SystemExit("restore-only Final compiler-cache consumer produced no useful Rust hits")
           PY
 
+      - name: Verify writable Final compiler-cache health
+        id: final-cache-health
+        if: ${{ success() && steps.enable-final-writable.outcome == 'success' && steps.contract.outputs.exit_code == '0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          stats="$RUNNER_TEMP/workloads-final-csv-postgres-sccache-stats.json"
+          sccache --show-stats --stats-format=json | tee "$stats"
+          python3 - "$stats" <<'PY'
+          import json
+          import sys
+
+          stats = json.load(open(sys.argv[1], encoding="utf-8")).get("stats", {})
+          rust_hits = stats.get("cache_hits", {}).get("counts", {}).get("Rust", 0)
+          rust_misses = stats.get("cache_misses", {}).get("counts", {}).get("Rust", 0)
+          read_errors = stats.get("cache_read_errors", 0)
+          write_errors = stats.get("cache_write_errors", 0)
+          successful_writes = stats.get("cache_writes", 0)
+
+          print(
+              f"producer rust_hits={rust_hits} rust_misses={rust_misses} "
+              f"read_errors={read_errors} write_errors={write_errors} "
+              f"successful_writes={successful_writes}"
+          )
+          if read_errors != 0 or write_errors != 0:
+              raise SystemExit("protected-main Final compiler-cache producer recorded cache I/O errors")
+          if rust_hits + rust_misses <= 0:
+              raise SystemExit("protected-main Final compiler-cache producer observed no Rust cacheable requests")
+          PY
+
       - name: Stop Final compiler-cache server
-        if: ${{ always() && matrix.name == 'csv-postgres' && steps.enable-final-sccache.outcome == 'success' }}
+        if: ${{ always() && matrix.name == 'csv-postgres' && (steps.enable-final-sccache.outcome == 'success' || steps.enable-final-writable.outcome == 'success') }}
         shell: bash
         run: sccache --stop-server || true
+
+      - name: Save qualified exact protected-main Final compiler cache
+        id: save-final-sccache
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.final-cache-health.outcome == 'success' && steps.contract.outputs.exit_code == '0' && steps.restore-final-sccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/workloads-final-csv-postgres-sccache
+          key: ${{ steps.final-cache-id.outputs.key }}
+
+      - name: Record qualified protected-main Final cache key
+        id: final-cache-receipt
+        if: ${{ success() && matrix.name == 'csv-postgres' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.contract.outputs.exit_code == '0' && needs.discover.outputs.final_cache_seed == 'true' && steps.final-cache-health.outcome == 'success' && (steps.restore-final-sccache.outputs.cache-hit == 'true' || steps.save-final-sccache.outcome == 'success') }}
+        env:
+          CURRENT_KEY: ${{ steps.final-cache-id.outputs.key }}
+        run: |
+          python3 .github/scripts/final_cache_receipt.py record \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --key "$CURRENT_KEY" --file "$RUNNER_TEMP/final-cache-key.txt"
+
+      - name: Upload qualified protected-main Final cache key
+        if: ${{ steps.final-cache-receipt.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: final-cache-key-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/final-cache-key.txt
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Record shard result
         if: always()

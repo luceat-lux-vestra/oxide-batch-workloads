@@ -211,8 +211,17 @@ producer are retired. For early compilation feedback while drafting, run local
 ready for review to run hosted workload validation, which remains the merge
 authority. Registry tests and validation run within `discover`
 before CI/declared-MSRV fan-out and the single-runner supply-chain authority.
-The existing protected-main compiler cache for the csv-postgres full CI
-surface remains independent.
+The protected-main csv-postgres compiler cache is seeded by the same
+authoritative CI contract for dependency, toolchain, or cache-contract changes
+on main. A source-only push or PR does not write this compiler cache. The
+existing isolated producer's full workload run is manual recovery only; it
+does not repeat every eligible main push. The push-only main caller delegates
+to the same reusable CI workflow; its native seed-scope output controls a
+separate retention job. Only an exact qualified key from that same run and
+attempt permits the existing scoped retention. Source-only pushes have no
+retention job runner or receipt. A missing or malformed key cannot authorize
+retention. Direct PR CI remains read-only with its existing Merge Gate name;
+the main caller's nested job names are main-only, not new required PR contexts.
 
 ## Cargo lock consistency authority
 
