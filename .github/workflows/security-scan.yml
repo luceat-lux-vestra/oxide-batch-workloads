@@ -20,10 +20,86 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           persist-credentials: false
           submodules: recursive
+      - name: Resolve Maven reactor metadata on protected main
+        # Maven project configuration can execute code even for dependency:resolve.
+        # Never invoke it on an untrusted PR checkout or manually selected ref.
+        if: >-
+          ${{ github.repository == 'luceat-lux-vestra/oxide-batch-workloads' &&
+              github.ref == 'refs/heads/main' && github.ref_protected &&
+              (github.event_name == 'push' || github.event_name == 'schedule') }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_ACTIONS:-}" != true ||
+                "${GITHUB_REPOSITORY:-}" != luceat-lux-vestra/oxide-batch-workloads ||
+                "${GITHUB_REF:-}" != refs/heads/main || "${GITHUB_REF_PROTECTED:-}" != true ||
+                ! "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ||
+                ( "${GITHUB_EVENT_NAME:-}" != push && "${GITHUB_EVENT_NAME:-}" != schedule ) ]]; then
+            echo "::error::Maven resolution requires a protected-main push or schedule."
+            exit 1
+          fi
+          if [[ "$(git rev-parse --verify HEAD)" != "$GITHUB_SHA" ||
+                -n "$(git status --porcelain)" ]]; then
+            echo "::error::Maven resolution requires the exact clean trusted checkout."
+            exit 1
+          fi
+          # Trivy reads HOME/.m2/settings.xml; don't overwrite an existing runner setting.
+          settings="$HOME/.m2/settings.xml"
+          if [[ -L "$HOME/.m2" || -e "$settings" || -L "$settings" ]]; then
+            echo "::error::Existing Maven settings; isolated metadata handoff refused."
+            exit 1
+          fi
+          umask 077
+          metadata_home="$(mktemp -d "${RUNNER_TEMP:?}/trivy-maven-home.XXXXXXXX")"
+          mkdir -p "$metadata_home/.m2/repository" "$metadata_home/conf"
+          python3 - "$metadata_home" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          from xml.etree.ElementTree import Element, ElementTree, SubElement
+
+          home = Path(sys.argv[1])
+          ns = "http://maven.apache.org/SETTINGS/1.2.0"
+          settings = Element("settings", xmlns=ns)
+          SubElement(settings, "localRepository").text = str(home / ".m2/repository")
+          mirror = SubElement(SubElement(settings, "mirrors"), "mirror")
+          for key, value in (("id", "central"), ("url", "https://repo.maven.apache.org/maven2/"), ("mirrorOf", "*")):
+              SubElement(mirror, key).text = value
+          ElementTree(settings).write(home / ".m2/settings.xml", encoding="utf-8", xml_declaration=True)
+          ElementTree(Element("settings", xmlns=ns)).write(home / "conf/settings.xml", encoding="utf-8", xml_declaration=True)
+          PYTHON
+          # All scopes, pinned metadata resolver, no build or shared Maven cache.
+          env -i PATH="$PATH" HOME="$metadata_home" JAVA_HOME="${JAVA_HOME:-}" LANG=C.UTF-8 LC_ALL=C.UTF-8 \
+            timeout --kill-after=10s 180s mvn -B -V -ntp -C -T1 -Dstyle.color=never \
+              -s "$metadata_home/.m2/settings.xml" -gs "$metadata_home/conf/settings.xml" \
+              -Dmaven.repo.local="$metadata_home/.m2/repository" -Duser.home="$metadata_home" \
+              -Daether.connector.basic.threads=1 -Dmaven.artifact.threads=1 \
+              -Daether.connector.http.retryHandler.count=0 -Daether.transport.http.retryHandler.count=0 \
+              -Dmaven.wagon.http.retryHandler.count=0 \
+              -Daether.connector.connectTimeout=10000 -Daether.connector.requestTimeout=20000 \
+              -f postgres-postgres/benchmark/java/pom.xml \
+              org.apache.maven.plugins:maven-dependency-plugin:3.11.0:resolve 2>&1 | tee "$metadata_home/maven-resolve.log"
+          if grep -Ei 'The POM for .* is (missing|invalid)|Failed to read artifact descriptor|Too Many Requests' "$metadata_home/maven-resolve.log"; then
+            echo "::error::Maven metadata resolution was incomplete; Trivy will still scan online."
+            exit 1
+          fi
+          # Only hand off successful metadata to this runner's original online scan.
+          mkdir -p "$HOME/.m2"
+          python3 - "$metadata_home/.m2/settings.xml" "$settings" <<'PYTHON'
+          import sys
+          from pathlib import Path
+
+          source, target = map(Path, sys.argv[1:])
+          if target.parent.is_symlink():
+              raise RuntimeError("Maven settings directory must not be a symlink")
+          with target.open("xb") as output:
+              output.write(source.read_bytes())
+          PYTHON
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        # Preserve the original online scan even if trusted-main resolution failed.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         with:
           version: v0.77.0
           scan-type: fs
