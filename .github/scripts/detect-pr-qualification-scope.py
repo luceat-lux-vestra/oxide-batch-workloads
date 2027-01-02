@@ -87,6 +87,8 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
         ".github/scripts/test-validate-workflow-security.py",
         ".github/scripts/trusted-codeql-runtime-validation.py",
         ".github/scripts/test-cache-producer-guards.py",
+        ".github/scripts/final_cache_scope.py",
+        ".github/scripts/final_cache_receipt.py",
         ".github/scripts/compiler_cache_retention.py",
         ".github/scripts/test-compiler-cache-retention.py",
         ".github/scripts/test-scheduled-supply-chain-audit.py",

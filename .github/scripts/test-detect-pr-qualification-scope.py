@@ -56,6 +56,8 @@ def main() -> int:
     expect([".github/workflows/new.yaml"], governance=True)
     expect([".github/scripts/test-validate-workflow-security.py"], governance=True)
     expect([".github/scripts/compiler_cache_retention.py"], governance=True)
+    expect([".github/scripts/final_cache_scope.py"], governance=True)
+    expect([".github/scripts/final_cache_receipt.py"], governance=True)
     expect([".github/scripts/test-compiler-cache-retention.py"], governance=True)
     expect([".github/scripts/trusted-codeql-runtime-validation.py"], governance=True)
     expect([".github/ISSUE_TEMPLATE/config.yml"], governance=True)
