@@ -1,11 +1,10 @@
-#!/usr/bin/env python3
 """Classify the existing trusted-main CSV compiler seed's input surface."""
 
 import argparse
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 SHA = re.compile(r"[0-9a-f]{40}")
 SEED_FILES = {
@@ -40,8 +39,7 @@ def selects(changed: bytes) -> bool:
 
 def git(*args: str) -> bytes:
     return subprocess.run(
-        ["git", *args], check=True, stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, timeout=30,
+        ["git", *args], check=True, capture_output=True, timeout=30,
     ).stdout
 
 

@@ -1,12 +1,11 @@
-#!/usr/bin/env python3
 """Regression controls for one automatic protected-main workload/seed execution."""
 
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import final_cache_scope
@@ -88,8 +87,11 @@ class ScopeTests(unittest.TestCase):
                 return git("rev-parse", "HEAD")
 
             def classify(before, head, **overrides):
-                settings = dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main",
-                                GITHUB_SHA=head)
+                settings = {
+                    "GITHUB_EVENT_NAME": "push",
+                    "GITHUB_REF": "refs/heads/main",
+                    "GITHUB_SHA": head,
+                }
                 settings.update(overrides)
                 with patch.dict(os.environ, settings), patch.object(
                     final_cache_scope, "git", side_effect=lambda *args: subprocess.run(
@@ -228,6 +230,7 @@ class WorkflowTests(unittest.TestCase):
                     ["python3", script, mode, "--sha", sha, "--run-id", run_id,
                      "--attempt", attempt, "--file", str(receipt), *args],
                     capture_output=True,
+                    check=False,
                 )
 
             sealed = invoke("record", "--key", key)
@@ -249,7 +252,7 @@ class WorkflowTests(unittest.TestCase):
                     self.assertNotEqual(invoke("verify", "--github-output", str(output)).returncode, 0)
                     self.assertEqual(output.read_text(), "")
             receipt.write_bytes(valid)
-            for override in (dict(sha="f" * 40), dict(run_id="124"), dict(attempt="5"), dict(run_id="bad")):
+            for override in ({"sha": "f" * 40}, {"run_id": "124"}, {"attempt": "5"}, {"run_id": "bad"}):
                 output.write_text("")
                 self.assertNotEqual(invoke("verify", "--github-output", str(output), **override).returncode, 0)
                 self.assertEqual(output.read_text(), "")

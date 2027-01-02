@@ -1,9 +1,8 @@
-#!/usr/bin/env python3
 """Inert exact-byte key for protected-main Final cache retention."""
 
 import argparse
-from pathlib import Path
 import re
+from pathlib import Path
 
 PREFIX = "workloads-final-csv-postgres-sccache-v1-linux-arm64-"
 SHA = re.compile(r"[0-9a-f]{40}")
